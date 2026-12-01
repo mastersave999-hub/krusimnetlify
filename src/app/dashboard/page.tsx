@@ -34,6 +34,7 @@ import {
 } from "@/lib/utils";
 import { Modal } from "@/components/Modal";
 import { FloatingIcons } from "@/components/FloatingIcons";
+import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
 import type { LotteryTicket, Student, Transaction } from "@/lib/types";
 
 type TabType = "home" | "transfer" | "points" | "lotto" | "history";
@@ -332,6 +333,7 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PwaInstallPrompt variant="header-button" />
             <button
               type="button"
               onClick={() => fetchAllData(false)}

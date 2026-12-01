@@ -19,6 +19,19 @@ const notoSansThai = Noto_Sans_Thai({
 export const metadata: Metadata = {
   title: "KruSim Bank & Lotto",
   description: "ระบบธนาคารห้องเรียน สลากกินแบ่ง และติดตามคะแนนเรียลไทม์ วิชาครูซิ้ม",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "KruSim",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export const viewport: Viewport = {

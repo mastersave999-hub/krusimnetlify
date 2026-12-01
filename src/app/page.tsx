@@ -14,6 +14,7 @@ import {
 import { api } from "@/lib/api";
 import { FloatingIcons } from "@/components/FloatingIcons";
 import { PinInput } from "@/components/PinInput";
+import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
 import type { Student } from "@/lib/types";
 
 export default function HomePage() {
@@ -391,6 +392,8 @@ export default function HomePage() {
             </form>
           ) : null}
         </div>
+
+        <PwaInstallPrompt variant="banner" />
 
         <div className="text-center">
           <a
