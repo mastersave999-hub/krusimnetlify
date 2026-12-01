@@ -3,20 +3,24 @@
 export function FloatingIcons({ variant = "login" }: { variant?: "login" | "dashboard" }) {
   if (variant === "dashboard") {
     return (
-      <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
-        <span className="absolute top-[6%] right-[4%] text-2xl sticker-float-a select-none opacity-60">
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 overflow-hidden pointer-events-none z-0"
+        style={{ contain: "strict" }}
+      >
+        <span className="absolute top-[6%] right-[4%] text-2xl sticker-float-a select-none opacity-55">
           🌸
         </span>
-        <span className="absolute top-[15%] left-[3%] text-xl sticker-float-b select-none opacity-50">
+        <span className="absolute top-[15%] left-[3%] text-xl sticker-float-b select-none opacity-45">
           🎀
         </span>
-        <span className="absolute top-[40%] right-[2%] text-2xl sticker-float-c select-none opacity-40">
+        <span className="absolute top-[40%] right-[2%] text-2xl sticker-float-c select-none opacity-35">
           💖
         </span>
-        <span className="absolute bottom-[30%] left-[2%] text-xl sticker-float-d select-none opacity-50">
+        <span className="absolute bottom-[30%] left-[2%] text-xl sticker-float-d select-none opacity-45">
           🌷
         </span>
-        <span className="absolute bottom-[15%] right-[5%] text-2xl sticker-twinkle select-none opacity-60">
+        <span className="absolute bottom-[15%] right-[5%] text-2xl sticker-twinkle select-none opacity-55">
           ✨
         </span>
       </div>
@@ -24,10 +28,23 @@ export function FloatingIcons({ variant = "login" }: { variant?: "login" | "dash
   }
 
   return (
-    <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
-      <div className="absolute -top-40 -right-40 w-80 h-80 bg-krusim-pink/10 rounded-full blur-3xl" />
-      <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl" />
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-rose-500/5 rounded-full blur-3xl" />
+    <div
+      aria-hidden="true"
+      className="fixed inset-0 overflow-hidden pointer-events-none z-0"
+      style={{ contain: "strict" }}
+    >
+      <div
+        className="absolute -top-32 -right-32 w-80 h-80 rounded-full"
+        style={{
+          background: "radial-gradient(circle, rgba(236,72,153,0.12) 0%, transparent 70%)",
+        }}
+      />
+      <div
+        className="absolute -bottom-32 -left-32 w-80 h-80 rounded-full"
+        style={{
+          background: "radial-gradient(circle, rgba(168,85,247,0.12) 0%, transparent 70%)",
+        }}
+      />
 
       <span className="absolute top-[8%] left-[6%] text-3xl sticker-float-a select-none">
         🌸

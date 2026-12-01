@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   LogOut,
   Wallet,
@@ -96,19 +96,14 @@ export default function DashboardPage() {
       if (!session) return;
       if (!silent) setRefreshing(true);
       try {
-        const [st, myLottos, myTxs, roomList] = await Promise.all([
+        const [st, myLottos, myTxs] = await Promise.all([
           api.getStudent(session.room, session.no),
           api.getMyLotteries(session.room, session.no),
           api.getMyTransactions(session.room, session.no),
-          api.getRooms(),
         ]);
         if (st) setStudent(st);
         setLotteries(myLottos);
         setTransactions(myTxs);
-        setRooms(roomList);
-        if (roomList.length > 0 && !toRoom) {
-          setToRoom(roomList[0]);
-        }
       } catch (err) {
         console.error(err);
       } finally {
@@ -116,22 +111,41 @@ export default function DashboardPage() {
         setRefreshing(false);
       }
     },
-    [session, toRoom]
+    [session]
   );
 
-  // Initial load + real-time auto-refresh every 15 seconds when tab is visible
+  // Fetch rooms once
+  useEffect(() => {
+    if (!session) return;
+    api
+      .getRooms()
+      .then((roomList) => {
+        setRooms(roomList);
+        if (roomList.length > 0) {
+          setToRoom((prev) => prev || roomList[0]);
+        }
+      })
+      .catch(console.error);
+  }, [session]);
+
+  // Initial load + lightweight real-time score polling every 20s when on home tab
   useEffect(() => {
     if (!session) return;
     fetchAllData(true);
 
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        fetchAllData(true);
+    const interval = setInterval(async () => {
+      if (document.visibilityState === "visible" && activeTab === "home") {
+        try {
+          const st = await api.getStudent(session.room, session.no);
+          if (st) setStudent(st);
+        } catch {
+          // ignore background poll error
+        }
       }
-    }, 15000);
+    }, 20000);
 
     return () => clearInterval(interval);
-  }, [session, fetchAllData]);
+  }, [session, activeTab, fetchAllData]);
 
   async function lookupRecipient() {
     const no = parseInt(toNo, 10);
@@ -235,6 +249,18 @@ export default function DashboardPage() {
     }
   }
 
+  const filteredAssignments = useMemo(() => {
+    const list = student?.assignments || [];
+    return list.filter((item) => {
+      if (scoreFilter === "assignments" && item.isSummary) return false;
+      if (scoreFilter === "summary" && !item.isSummary) return false;
+      if (scoreSearch.trim()) {
+        return item.name.toLowerCase().includes(scoreSearch.trim().toLowerCase());
+      }
+      return true;
+    });
+  }, [student?.assignments, scoreFilter, scoreSearch]);
+
   if (loading || !student || !session) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-krusim-black">
@@ -253,14 +279,6 @@ export default function DashboardPage() {
   const checkedLotteries = lotteries.filter((l) => l.status !== "pending");
 
   const assignments = student.assignments || [];
-  const filteredAssignments = assignments.filter((item) => {
-    if (scoreFilter === "assignments" && item.isSummary) return false;
-    if (scoreFilter === "summary" && !item.isSummary) return false;
-    if (scoreSearch.trim()) {
-      return item.name.toLowerCase().includes(scoreSearch.trim().toLowerCase());
-    }
-    return true;
-  });
 
   const lastUpdatedLabel = student.lastUpdated
     ? new Date(student.lastUpdated).toLocaleTimeString("th-TH", {
@@ -274,15 +292,15 @@ export default function DashboardPage() {
     <div className="min-h-screen relative overflow-x-hidden pb-24">
       <FloatingIcons variant="dashboard" />
       {/* Header */}
-      <header className="border-b border-krusim-border bg-krusim-black/80 backdrop-blur-lg sticky top-0 z-30">
-        <div className="container-app flex items-center justify-between py-3">
-          <div className="flex items-center gap-2.5">
-            <span className="text-2xl mascot-wave inline-block select-none">🐰</span>
-            <div>
-              <p className="text-sm font-bold text-krusim-white truncate max-w-[180px]">
+      <header className="border-b border-krusim-border bg-krusim-black/95 sticky top-0 z-30">
+        <div className="container-app flex items-center justify-between gap-2 py-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="text-2xl mascot-wave inline-block select-none shrink-0">🐰</span>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-krusim-white truncate">
                 {student.name}
               </p>
-              <p className="text-[11px] text-krusim-muted">
+              <p className="text-[11px] text-krusim-muted truncate">
                 ห้อง {session.room} เลขที่ {student.no} 🌸
               </p>
             </div>
@@ -858,7 +876,7 @@ export default function DashboardPage() {
               <p className="text-[11px] text-krusim-muted">
                 ลุ้นรางวัลที่ 1 (6 หลัก), เลขหน้า 3 ตัว, เลขท้าย 3 ตัว และเลขท้าย 2 ตัว
               </p>
-              <div className="flex gap-2">
+              <div className="flex items-stretch gap-2">
                 <input
                   type="text"
                   inputMode="numeric"
@@ -868,15 +886,15 @@ export default function DashboardPage() {
                     setTicketInput(e.target.value.replace(/\D/g, "").slice(0, 6))
                   }
                   placeholder="กรอกเลข 6 หลัก"
-                  className="flex-1 bg-krusim-dark border border-krusim-border rounded-xl px-4 py-3 text-center font-mono text-xl tracking-widest focus:outline-none focus:border-krusim-amber/50"
+                  className="min-w-0 flex-1 bg-krusim-dark border border-krusim-border rounded-xl px-3 py-3 text-center font-mono text-lg tracking-wider focus:outline-none focus:border-krusim-amber/50"
                 />
                 <button
                   type="button"
                   onClick={() => setTicketInput(generateRandomLotto())}
-                  className="px-4 rounded-xl bg-krusim-card border border-krusim-border text-krusim-amber hover:bg-krusim-dark flex items-center gap-1.5 text-xs"
+                  className="shrink-0 px-3.5 rounded-xl bg-krusim-card border border-krusim-border text-krusim-amber hover:bg-krusim-dark flex items-center gap-1.5 text-xs font-medium"
                 >
                   <Dice5 className="w-4 h-4" />
-                  สุ่ม
+                  <span>สุ่ม</span>
                 </button>
               </div>
               <button
@@ -1028,7 +1046,7 @@ export default function DashboardPage() {
       </main>
 
       {/* Bottom Navigation */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 bg-krusim-dark/90 backdrop-blur-lg border-t border-krusim-border safe-area-bottom">
+      <nav className="fixed bottom-0 left-0 right-0 z-40 bg-krusim-dark/95 border-t border-krusim-border safe-area-bottom">
         <div className="container-app flex items-center justify-around py-2">
           {[
             { tab: "home" as TabType, icon: Home, label: "หน้าหลัก" },

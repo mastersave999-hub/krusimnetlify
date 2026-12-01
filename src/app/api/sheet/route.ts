@@ -107,17 +107,27 @@ const SUMMARY_HEADERS = new Set([
   "สอบfinal20",
 ]);
 
+const liveSheetCache = new Map<
+  string,
+  { data: { headers: string[]; rows: string[][] }; ts: number }
+>();
+
 async function fetchLiveRoomRows(room: string): Promise<{
   headers: string[];
   rows: string[][];
 } | null> {
+  const cached = liveSheetCache.get(room);
+  if (cached && Date.now() - cached.ts < 5000) {
+    return cached.data;
+  }
+
   try {
     const gid = await resolveRoomGid(room);
     if (!gid) return null;
 
     const csvRes = await fetch(
       `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/export?format=csv&gid=${gid}&t=${Date.now()}`,
-      { cache: "no-store", redirect: "follow" }
+      { cache: "no-store", redirect: "follow", signal: AbortSignal.timeout(8000) }
     );
     if (!csvRes.ok) return null;
 
@@ -125,9 +135,11 @@ async function fetchLiveRoomRows(room: string): Promise<{
     const rows = parseCsv(csvText);
     if (rows.length < 2) return null;
 
-    return { headers: rows[0], rows: rows.slice(1) };
+    const data = { headers: rows[0], rows: rows.slice(1) };
+    liveSheetCache.set(room, { data, ts: Date.now() });
+    return data;
   } catch {
-    return null;
+    return cached?.data ?? null;
   }
 }
 

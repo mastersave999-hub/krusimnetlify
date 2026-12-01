@@ -1,5 +1,20 @@
 import type { Metadata } from "next";
+import { Itim, Noto_Sans_Thai } from "next/font/google";
 import "./globals.css";
+
+const itim = Itim({
+  weight: "400",
+  subsets: ["thai", "latin"],
+  variable: "--font-itim",
+  display: "swap",
+});
+
+const notoSansThai = Noto_Sans_Thai({
+  weight: ["300", "400", "500", "600", "700"],
+  subsets: ["thai", "latin"],
+  variable: "--font-noto-thai",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "KruSim Bank & Lotto",
@@ -12,7 +27,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="th">
+    <html lang="th" className={`${itim.variable} ${notoSansThai.variable}`}>
       <body className="antialiased bg-krusim-black text-krusim-white selection:bg-krusim-pink/30">
         {children}
       </body>
