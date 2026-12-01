@@ -13,28 +13,105 @@ import type {
 } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+const GAS_TIMEOUT_MS = 8500;
+const SHEET_CSV_TIMEOUT_MS = 4500;
+const SHEET_HTML_TIMEOUT_MS = 3500;
+const ROOMS_CACHE_TTL_MS = 60_000;
 
 let cachedBack3Prize = DEFAULT_PRIZES.prize_back3;
 let dynamicGidCache: Record<string, string> = { ...KNOWN_ROOM_GIDS };
+let roomsCache: { data: string[]; ts: number } | null = null;
 
 function getGasUrl(): string {
   return process.env.GOOGLE_SCRIPT_URL || DEFAULT_GAS_URL;
 }
 
-async function callGas(action: string, params: Record<string, unknown> = {}) {
-  const res = await fetch(getGasUrl(), {
+async function fetchWithManualRedirects(
+  initialUrl: string,
+  init: {
+    method?: "GET" | "POST";
+    headers?: Record<string, string>;
+    body?: string;
+    timeoutMs?: number;
+    maxRedirects?: number;
+  } = {}
+): Promise<{ status: number; ok: boolean; text: string }> {
+  const {
+    method: initialMethod = "GET",
+    headers: initialHeaders,
+    body: initialBody,
+    timeoutMs = GAS_TIMEOUT_MS,
+    maxRedirects = 5,
+  } = init;
+
+  const deadline = Date.now() + timeoutMs;
+  let url = initialUrl;
+  let method = initialMethod;
+  let headers = initialHeaders;
+  let body = initialBody;
+
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      const timeoutErr = new Error("TIMEOUT");
+      timeoutErr.name = "TimeoutError";
+      throw timeoutErr;
+    }
+
+    const res = await fetch(url, {
+      method,
+      headers,
+      body,
+      cache: "no-store",
+      redirect: "manual",
+      signal: AbortSignal.timeout(remaining),
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      await res.body?.cancel().catch(() => {});
+      if (!location) {
+        throw new Error(`Upstream redirect (${res.status}) missing Location header`);
+      }
+      url = new URL(location, url).toString();
+      if (res.status === 301 || res.status === 302 || res.status === 303) {
+        method = "GET";
+        headers = undefined;
+        body = undefined;
+      }
+      continue;
+    }
+
+    const text = await res.text();
+    return { status: res.status, ok: res.ok, text };
+  }
+
+  throw new Error("Upstream exceeded maximum redirects");
+}
+
+async function callGas(
+  action: string,
+  params: Record<string, unknown> = {},
+  timeoutMs = GAS_TIMEOUT_MS
+) {
+  const { status, text } = await fetchWithManualRedirects(getGasUrl(), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
     body: JSON.stringify({ action, ...params }),
-    cache: "no-store",
-    redirect: "follow",
+    timeoutMs,
   });
 
-  const text = await res.text();
   try {
     return JSON.parse(text);
   } catch {
-    throw new Error(`Apps Script returned invalid JSON: ${text.slice(0, 200)}`);
+    throw new Error(
+      `Apps Script returned invalid JSON (HTTP ${status}): ${text.slice(0, 200)}`
+    );
   }
 }
 
@@ -77,11 +154,12 @@ async function resolveRoomGid(room: string): Promise<string | null> {
     return dynamicGidCache[room];
   }
   try {
-    const htmlRes = await fetch(
+    const htmlRes = await fetchWithManualRedirects(
       `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/htmlview`,
-      { cache: "no-store" }
+      { timeoutMs: SHEET_HTML_TIMEOUT_MS }
     );
-    const html = await htmlRes.text();
+    if (!htmlRes.ok) return null;
+    const html = htmlRes.text;
     const regex = /name:\s*"([^"]+)"[^}]+id:\s*"(\d+)"/g;
     let match: RegExpExecArray | null;
     while ((match = regex.exec(html)) !== null) {
@@ -125,14 +203,13 @@ async function fetchLiveRoomRows(room: string): Promise<{
     const gid = await resolveRoomGid(room);
     if (!gid) return null;
 
-    const csvRes = await fetch(
+    const csvRes = await fetchWithManualRedirects(
       `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/export?format=csv&gid=${gid}&t=${Date.now()}`,
-      { cache: "no-store", redirect: "follow", signal: AbortSignal.timeout(8000) }
+      { timeoutMs: SHEET_CSV_TIMEOUT_MS }
     );
     if (!csvRes.ok) return null;
 
-    const csvText = await csvRes.text();
-    const rows = parseCsv(csvText);
+    const rows = parseCsv(csvRes.text);
     if (rows.length < 2) return null;
 
     const data = { headers: rows[0], rows: rows.slice(1) };
@@ -198,6 +275,30 @@ export async function POST(req: NextRequest) {
         { success: false, error: "Missing action" },
         { status: 400 }
       );
+    }
+
+    // Handle getRooms: cache for 60s and fall back to known rooms if GAS is slow/unavailable
+    if (action === "getRooms") {
+      if (roomsCache && Date.now() - roomsCache.ts < ROOMS_CACHE_TTL_MS) {
+        return NextResponse.json({ success: true, data: roomsCache.data });
+      }
+      try {
+        const gasRes = await callGas("getRooms", params, 6500);
+        if (gasRes?.success && Array.isArray(gasRes.data) && gasRes.data.length > 0) {
+          roomsCache = { data: gasRes.data, ts: Date.now() };
+          return NextResponse.json(gasRes);
+        }
+        return NextResponse.json({
+          success: true,
+          data: roomsCache?.data ?? Object.keys(KNOWN_ROOM_GIDS),
+        });
+      } catch (err) {
+        console.error("getRooms failed, using fallback rooms:", err);
+        return NextResponse.json({
+          success: true,
+          data: roomsCache?.data ?? Object.keys(KNOWN_ROOM_GIDS),
+        });
+      }
     }
 
     // Handle getSettings: ensure prize_back3 is always included
@@ -344,12 +445,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(gasRes);
   } catch (err) {
     console.error("API /api/sheet error:", err);
+    const isTimeout =
+      err instanceof Error &&
+      (err.name === "TimeoutError" ||
+        err.name === "AbortError" ||
+        err.message === "TIMEOUT");
     return NextResponse.json(
       {
         success: false,
-        error: err instanceof Error ? err.message : "เกิดข้อผิดพลาดในการเชื่อมต่อระบบ",
+        error: isTimeout
+          ? "การเชื่อมต่อกับระบบฐานข้อมูลใช้เวลานานเกินกำหนด กรุณาลองใหม่อีกครั้ง"
+          : err instanceof Error
+            ? err.message
+            : "เกิดข้อผิดพลาดในการเชื่อมต่อระบบ",
       },
-      { status: 500 }
+      { status: isTimeout ? 504 : 500 }
     );
   }
 }

@@ -7,35 +7,91 @@ import type {
   Transaction,
 } from "./types";
 
+const RETRYABLE_READ_ACTIONS = new Set([
+  "getRooms",
+  "getStudents",
+  "getStudent",
+  "verifyPin",
+  "getMyLotteries",
+  "getMyTransactions",
+  "getSettings",
+  "getAllPendingLotteries",
+]);
+
+const RETRYABLE_STATUSES = new Set([502, 503, 504]);
+
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function callApi<T>(action: string, params: Record<string, unknown> = {}): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch("/api/sheet", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, ...params }),
-      cache: "no-store",
-    });
-  } catch (err) {
-    console.error("Fetch to /api/sheet failed:", err);
-    throw new Error("ไม่สามารถเชื่อมต่อไปยังระบบได้ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ต");
+  const maxAttempts = RETRYABLE_READ_ACTIONS.has(action) ? 2 : 1;
+  let lastError: Error | null = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch("/api/sheet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, ...params }),
+        cache: "no-store",
+      });
+    } catch (err) {
+      console.error(`Fetch to /api/sheet failed (attempt ${attempt}):`, err);
+      lastError = new Error(
+        "ไม่สามารถเชื่อมต่อไปยังระบบได้ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ต"
+      );
+      if (attempt < maxAttempts) {
+        await delay(600);
+        continue;
+      }
+      throw lastError;
+    }
+
+    let json: {
+      success?: boolean;
+      data?: T;
+      error?: string;
+      errorMessage?: string;
+      message?: string;
+    } | null = null;
+
+    try {
+      json = await res.json();
+    } catch (err) {
+      console.error(`Failed to parse API response JSON (HTTP ${res.status}):`, err);
+      if (RETRYABLE_STATUSES.has(res.status) && attempt < maxAttempts) {
+        await delay(600);
+        continue;
+      }
+      throw new Error(
+        RETRYABLE_STATUSES.has(res.status)
+          ? `ระบบกำลังเชื่อมต่อกับฐานข้อมูลช้ากว่าปกติ กรุณาลองใหม่อีกครั้ง (${res.status})`
+          : `ระบบส่งข้อมูลตอบกลับไม่ถูกต้อง (${res.status})`
+      );
+    }
+
+    if (!res.ok || !json?.success) {
+      if (RETRYABLE_STATUSES.has(res.status) && attempt < maxAttempts) {
+        await delay(600);
+        continue;
+      }
+      const msg =
+        json?.error ||
+        (RETRYABLE_STATUSES.has(res.status)
+          ? `การเชื่อมต่อกับระบบใช้เวลานานเกินกำหนด กรุณาลองใหม่อีกครั้ง (${res.status})`
+          : json?.errorMessage ||
+            json?.message ||
+            `เกิดข้อผิดพลาดในการดึงข้อมูลจากระบบ (${res.status})`);
+      console.error("KruSim API Error:", msg);
+      throw new Error(msg);
+    }
+
+    return json.data as T;
   }
 
-  let json: { success?: boolean; data?: T; error?: string };
-  try {
-    json = await res.json();
-  } catch (err) {
-    console.error("Failed to parse API response JSON:", err);
-    throw new Error("ระบบส่งข้อมูลตอบกลับไม่ถูกต้อง (Invalid JSON Response)");
-  }
-
-  if (!res.ok || !json?.success) {
-    const msg = json?.error || `เกิดข้อผิดพลาดในการดึงข้อมูลจากระบบ (${res.status})`;
-    console.error("KruSim API Error:", msg);
-    throw new Error(msg);
-  }
-
-  return json.data as T;
+  throw lastError ?? new Error("เกิดข้อผิดพลาดในการดึงข้อมูลจากระบบ");
 }
 
 export const api = {
