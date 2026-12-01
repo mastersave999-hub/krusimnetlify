@@ -63,10 +63,10 @@ function DigitBox({
   return (
     <div
       className={cn(
-        "w-12 h-16 sm:w-16 sm:h-20 md:w-20 md:h-24 rounded-xl flex items-center justify-center text-3xl sm:text-4xl md:text-5xl font-bold font-mono transition-all duration-300",
+        "w-10 h-14 sm:w-14 sm:h-20 md:w-16 md:h-20 lg:w-20 lg:h-24 rounded-xl flex items-center justify-center text-2xl sm:text-4xl lg:text-5xl font-bold font-mono tabular-nums transition-all duration-300",
         spinningState
-          ? "bg-krusim-amber/20 text-krusim-amber border-2 border-krusim-amber/40 animate-pulse"
-          : "bg-krusim-dark text-krusim-white border-2 border-krusim-emerald/30 shadow-glow-emerald animate-number-reveal"
+          ? "bg-krusim-amber/20 text-krusim-amber border-2 border-krusim-amber/50 animate-pulse"
+          : "bg-krusim-dark/95 text-krusim-white border-2 border-krusim-emerald/35 shadow-glow-emerald animate-number-reveal"
       )}
     >
       {displayDigit}
@@ -536,155 +536,173 @@ export default function AdminLottoPage() {
           </div>
         )}
 
-        <div className="space-y-6 max-w-3xl mx-auto">
-          {/* 1. เลขท้าย 2 ตัว */}
-          <div
-            className={cn(
-              "glass-card rounded-2xl p-5 sm:p-6 text-center transition-all duration-500",
-              doneBack2 && "border-krusim-emerald/30 shadow-glow-emerald"
-            )}
-          >
-            <div className="flex items-center justify-center gap-2 mb-4">
-              <span className="text-2xl">🔢</span>
-              <h3 className="text-lg font-semibold">เลขท้าย 2 ตัว</h3>
-              {settings && (
-                <span className="text-sm text-krusim-amber ml-2">
-                  (รางวัลละ {formatMoney(settings.prize_back2)} บาท)
-                </span>
+        <div className="space-y-5 max-w-5xl mx-auto">
+          {/* First 3 Draws: 3-column grid on iPad/Laptop/PC, stacked on Phone */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+            {/* 1. เลขท้าย 2 ตัว */}
+            <div
+              className={cn(
+                "glass-card rounded-2xl p-5 text-center flex flex-col justify-between transition-all duration-500",
+                doneBack2 && "border-krusim-emerald/40 shadow-glow-emerald"
               )}
+            >
+              <div>
+                <div className="flex items-center justify-center gap-1.5 mb-1">
+                  <span className="text-xl">🔢</span>
+                  <h3 className="text-base sm:text-lg font-semibold">เลขท้าย 2 ตัว</h3>
+                </div>
+                {settings && (
+                  <p className="text-xs text-krusim-amber mb-4 tabular-nums">
+                    รางวัลละ {formatMoney(settings.prize_back2)} บาท
+                  </p>
+                )}
+                <div className="flex items-center justify-center gap-2 mb-4">
+                  {back2.split("").map((d, idx) => (
+                    <DigitBox
+                      key={`back2-${idx}`}
+                      digit={d}
+                      isSpinning={spinBack2}
+                      delayMs={400 * idx}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div>
+                {!doneBack2 && phase === "idle" && (
+                  <button
+                    type="button"
+                    onClick={handleDrawBack2}
+                    className="w-full min-h-[46px] bg-gradient-to-r from-krusim-amber to-krusim-amber-dark text-white font-semibold px-5 py-2.5 rounded-xl shadow-glow-amber hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Dice5 className="w-5 h-5" />
+                    สุ่มเลขท้าย 2 ตัว
+                  </button>
+                )}
+                {spinBack2 && (
+                  <p className="text-krusim-amber animate-pulse text-sm font-medium py-2">
+                    🎰 กำลังสุ่ม...
+                  </p>
+                )}
+              </div>
             </div>
-            <div className="flex items-center justify-center gap-2 sm:gap-3 mb-4">
-              {back2.split("").map((d, idx) => (
-                <DigitBox
-                  key={`back2-${idx}`}
-                  digit={d}
-                  isSpinning={spinBack2}
-                  delayMs={400 * idx}
-                />
-              ))}
+
+            {/* 2. เลขหน้า 3 ตัว */}
+            <div
+              className={cn(
+                "glass-card rounded-2xl p-5 text-center flex flex-col justify-between transition-all duration-500",
+                doneFront3 && "border-krusim-emerald/40 shadow-glow-emerald"
+              )}
+            >
+              <div>
+                <div className="flex items-center justify-center gap-1.5 mb-1">
+                  <span className="text-xl">🎯</span>
+                  <h3 className="text-base sm:text-lg font-semibold">เลขหน้า 3 ตัว</h3>
+                </div>
+                {settings && (
+                  <p className="text-xs text-krusim-amber mb-4 tabular-nums">
+                    รางวัลละ {formatMoney(settings.prize_front3)} บาท
+                  </p>
+                )}
+                <div className="flex items-center justify-center gap-2 mb-4">
+                  {front3.split("").map((d, idx) => (
+                    <DigitBox
+                      key={`front3-${idx}`}
+                      digit={d}
+                      isSpinning={spinFront3}
+                      delayMs={500 * idx}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div>
+                {doneBack2 && !doneFront3 && !spinFront3 && (
+                  <button
+                    type="button"
+                    onClick={handleDrawFront3}
+                    className="w-full min-h-[46px] bg-gradient-to-r from-krusim-amber to-krusim-amber-dark text-white font-semibold px-5 py-2.5 rounded-xl shadow-glow-amber hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Dice5 className="w-5 h-5" />
+                    สุ่มเลขหน้า 3 ตัว
+                  </button>
+                )}
+                {spinFront3 && (
+                  <p className="text-krusim-amber animate-pulse text-sm font-medium py-2">
+                    🎰 กำลังสุ่ม...
+                  </p>
+                )}
+              </div>
             </div>
-            {!doneBack2 && phase === "idle" && (
-              <button
-                onClick={handleDrawBack2}
-                className="bg-gradient-to-r from-krusim-amber to-krusim-amber-dark text-white font-semibold px-8 py-3 rounded-xl hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2 mx-auto"
-              >
-                <Dice5 className="w-5 h-5" />
-                สุ่มเลขท้าย 2 ตัว
-              </button>
-            )}
-            {spinBack2 && (
-              <p className="text-krusim-amber animate-pulse text-sm font-medium">
-                🎰 กำลังสุ่ม...
-              </p>
-            )}
+
+            {/* 3. เลขท้าย 3 ตัว */}
+            <div
+              className={cn(
+                "glass-card rounded-2xl p-5 text-center flex flex-col justify-between transition-all duration-500",
+                doneBack3 && "border-krusim-emerald/40 shadow-glow-emerald"
+              )}
+            >
+              <div>
+                <div className="flex items-center justify-center gap-1.5 mb-1">
+                  <span className="text-xl">🎲</span>
+                  <h3 className="text-base sm:text-lg font-semibold">เลขท้าย 3 ตัว</h3>
+                </div>
+                {settings && (
+                  <p className="text-xs text-krusim-amber mb-4 tabular-nums">
+                    รางวัลละ {formatMoney(settings.prize_back3)} บาท
+                  </p>
+                )}
+                <div className="flex items-center justify-center gap-2 mb-4">
+                  {back3.split("").map((d, idx) => (
+                    <DigitBox
+                      key={`back3-${idx}`}
+                      digit={d}
+                      isSpinning={spinBack3}
+                      delayMs={500 * idx}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div>
+                {doneFront3 && !doneBack3 && !spinBack3 && (
+                  <button
+                    type="button"
+                    onClick={handleDrawBack3}
+                    className="w-full min-h-[46px] bg-gradient-to-r from-krusim-amber to-krusim-amber-dark text-white font-semibold px-5 py-2.5 rounded-xl shadow-glow-amber hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Dice5 className="w-5 h-5" />
+                    สุ่มเลขท้าย 3 ตัว
+                  </button>
+                )}
+                {spinBack3 && (
+                  <p className="text-krusim-amber animate-pulse text-sm font-medium py-2">
+                    🎰 กำลังสุ่ม...
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
 
-          {/* 2. เลขหน้า 3 ตัว */}
+          {/* 4. รางวัลที่ 1 (Full-width Hero Stage) */}
           <div
             className={cn(
-              "glass-card rounded-2xl p-5 sm:p-6 text-center transition-all duration-500",
-              doneFront3 && "border-krusim-emerald/30 shadow-glow-emerald"
-            )}
-          >
-            <div className="flex items-center justify-center gap-2 mb-4">
-              <span className="text-2xl">🎯</span>
-              <h3 className="text-lg font-semibold">เลขหน้า 3 ตัว</h3>
-              {settings && (
-                <span className="text-sm text-krusim-amber ml-2">
-                  (รางวัลละ {formatMoney(settings.prize_front3)} บาท)
-                </span>
-              )}
-            </div>
-            <div className="flex items-center justify-center gap-2 sm:gap-3 mb-4">
-              {front3.split("").map((d, idx) => (
-                <DigitBox
-                  key={`front3-${idx}`}
-                  digit={d}
-                  isSpinning={spinFront3}
-                  delayMs={500 * idx}
-                />
-              ))}
-            </div>
-            {doneBack2 && !doneFront3 && !spinFront3 && (
-              <button
-                onClick={handleDrawFront3}
-                className="bg-gradient-to-r from-krusim-amber to-krusim-amber-dark text-white font-semibold px-8 py-3 rounded-xl hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2 mx-auto"
-              >
-                <Dice5 className="w-5 h-5" />
-                สุ่มเลขหน้า 3 ตัว
-              </button>
-            )}
-            {spinFront3 && (
-              <p className="text-krusim-amber animate-pulse text-sm font-medium">
-                🎰 กำลังสุ่ม...
-              </p>
-            )}
-          </div>
-
-          {/* 3. เลขท้าย 3 ตัว */}
-          <div
-            className={cn(
-              "glass-card rounded-2xl p-5 sm:p-6 text-center transition-all duration-500",
-              doneBack3 && "border-krusim-emerald/30 shadow-glow-emerald"
-            )}
-          >
-            <div className="flex items-center justify-center gap-2 mb-4">
-              <span className="text-2xl">🎲</span>
-              <h3 className="text-lg font-semibold">เลขท้าย 3 ตัว</h3>
-              {settings && (
-                <span className="text-sm text-krusim-amber ml-2">
-                  (รางวัลละ {formatMoney(settings.prize_back3)} บาท)
-                </span>
-              )}
-            </div>
-            <div className="flex items-center justify-center gap-2 sm:gap-3 mb-4">
-              {back3.split("").map((d, idx) => (
-                <DigitBox
-                  key={`back3-${idx}`}
-                  digit={d}
-                  isSpinning={spinBack3}
-                  delayMs={500 * idx}
-                />
-              ))}
-            </div>
-            {doneFront3 && !doneBack3 && !spinBack3 && (
-              <button
-                onClick={handleDrawBack3}
-                className="bg-gradient-to-r from-krusim-amber to-krusim-amber-dark text-white font-semibold px-8 py-3 rounded-xl hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2 mx-auto"
-              >
-                <Dice5 className="w-5 h-5" />
-                สุ่มเลขท้าย 3 ตัว
-              </button>
-            )}
-            {spinBack3 && (
-              <p className="text-krusim-amber animate-pulse text-sm font-medium">
-                🎰 กำลังสุ่ม...
-              </p>
-            )}
-          </div>
-
-          {/* 4. รางวัลที่ 1 */}
-          <div
-            className={cn(
-              "glass-card rounded-2xl p-5 sm:p-8 text-center transition-all duration-500",
+              "glass-card rounded-3xl p-5 sm:p-8 text-center transition-all duration-500",
               donePrize1st
-                ? "border-krusim-amber/40 shadow-glow-amber"
-                : "border-krusim-amber/10"
+                ? "border-krusim-amber/50 shadow-glow-amber"
+                : "border-krusim-amber/20"
             )}
           >
-            <div className="flex items-center justify-center gap-2 mb-4">
-              <span className="text-3xl">🏆</span>
-              <h3 className="text-xl sm:text-2xl font-bold gradient-text-amber">
+            <div className="flex items-center justify-center gap-2 mb-2">
+              <span className="text-2xl sm:text-3xl">🏆</span>
+              <h3 className="font-display text-2xl sm:text-3xl font-bold gradient-text-amber">
                 รางวัลที่ 1
               </h3>
-              <span className="text-3xl">🏆</span>
+              <span className="text-2xl sm:text-3xl">🏆</span>
             </div>
             {settings && (
-              <p className="text-sm text-krusim-amber mb-4">
+              <p className="text-sm sm:text-base text-krusim-amber mb-5 tabular-nums font-medium">
                 เงินรางวัล {formatMoney(settings.prize_1st)} บาท
               </p>
             )}
-            <div className="flex items-center justify-center gap-1.5 sm:gap-2 md:gap-3 mb-4 flex-wrap">
+            <div className="flex items-center justify-center gap-1.5 sm:gap-2.5 lg:gap-3.5 mb-5">
               {prize1st.split("").map((d, idx) => (
                 <DigitBox
                   key={`prize1st-${idx}`}
@@ -696,8 +714,9 @@ export default function AdminLottoPage() {
             </div>
             {doneBack3 && !donePrize1st && !spinPrize1st && (
               <button
+                type="button"
                 onClick={handleDrawPrize1st}
-                className="bg-gradient-to-r from-krusim-amber via-yellow-500 to-krusim-amber-dark text-white font-bold px-10 py-4 rounded-xl hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2 mx-auto text-lg animate-pulse-glow"
+                className="min-h-[52px] bg-gradient-to-r from-krusim-amber via-yellow-500 to-krusim-amber-dark text-white font-bold px-10 py-3.5 rounded-2xl hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 mx-auto text-base sm:text-lg animate-pulse-glow cursor-pointer"
               >
                 <Crown className="w-6 h-6" />
                 สุ่มรางวัลที่ 1!

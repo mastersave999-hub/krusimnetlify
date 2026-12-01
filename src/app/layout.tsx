@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Itim, Noto_Sans_Thai } from "next/font/google";
 import "./globals.css";
 
@@ -21,6 +21,13 @@ export const metadata: Metadata = {
   description: "ระบบธนาคารห้องเรียน สลากกินแบ่ง และติดตามคะแนนเรียลไทม์ วิชาครูซิ้ม",
 };
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#1a0a12",
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -28,7 +35,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="th" className={`${itim.variable} ${notoSansThai.variable}`}>
-      <body className="antialiased bg-krusim-black text-krusim-white selection:bg-krusim-pink/30">
+      <body className="antialiased bg-krusim-black text-krusim-white selection:bg-krusim-pink/30 selection:text-white">
         {children}
       </body>
     </html>

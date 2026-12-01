@@ -45,7 +45,7 @@ export function PinInput({ value, onChange, disabled }: PinInputProps) {
   }
 
   return (
-    <div className="flex items-center justify-center gap-3">
+    <div className="flex items-center justify-center gap-2.5 sm:gap-3.5">
       {[0, 1, 2, 3].map((idx) => (
         <input
           key={idx}
@@ -54,16 +54,18 @@ export function PinInput({ value, onChange, disabled }: PinInputProps) {
           }}
           type="password"
           inputMode="numeric"
+          autoComplete="one-time-code"
+          aria-label={`รหัส PIN หลักที่ ${idx + 1}`}
           maxLength={4}
           disabled={disabled}
           value={digits[idx]}
           onChange={(e) => handleChange(idx, e.target.value)}
           onKeyDown={(e) => handleKeyDown(idx, e)}
           className={cn(
-            "w-12 h-14 text-center text-2xl font-bold rounded-xl bg-krusim-dark border-2 transition-all focus:outline-none",
+            "w-12 h-14 sm:w-14 sm:h-16 text-center text-2xl font-bold rounded-xl bg-krusim-dark/90 border-2 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-krusim-pink/50",
             digits[idx]
               ? "border-krusim-emerald text-krusim-white shadow-glow-emerald"
-              : "border-krusim-border text-krusim-white focus:border-krusim-emerald/60"
+              : "border-krusim-border text-krusim-white hover:border-krusim-muted/60 focus:border-krusim-emerald"
           )}
         />
       ))}

@@ -138,6 +138,8 @@ export default function AdminDashboardPage() {
     return s.name.toLowerCase().includes(q) || String(s.no).includes(q);
   });
 
+  const totalRoomMoney = students.reduce((sum, s) => sum + (Number(s.money) || 0), 0);
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-krusim-black">
@@ -147,218 +149,283 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-krusim-black pb-12">
-      <header className="border-b border-krusim-border bg-krusim-black/80 backdrop-blur-lg sticky top-0 z-30">
-        <div className="container-admin flex items-center justify-between py-3">
-          <div className="flex items-center gap-3">
-            <h1 className="text-lg font-bold gradient-text-amber">KruSim Studio</h1>
+    <div className="min-h-screen pb-12">
+      <header className="border-b border-krusim-border/70 bg-krusim-black/85 backdrop-blur-xl sticky top-0 z-30">
+        <div className="container-admin flex items-center justify-between gap-3 py-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <h1 className="font-display text-xl sm:text-2xl font-bold gradient-text-amber truncate">
+              KruSim Studio
+            </h1>
+            <span className="hidden sm:inline-flex text-[11px] px-2.5 py-0.5 rounded-full bg-krusim-amber/15 text-krusim-amber border border-krusim-amber/25">
+              Admin
+            </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <a
               href="/admin/lotto"
-              className="flex items-center gap-1.5 text-xs text-krusim-amber hover:text-krusim-amber-light transition-colors px-3 py-1.5 rounded-lg bg-krusim-amber/10 border border-krusim-amber/20"
+              className="min-h-[40px] flex items-center gap-1.5 text-xs sm:text-sm font-medium text-krusim-amber hover:text-krusim-amber-light transition-colors px-3 sm:px-3.5 rounded-xl bg-krusim-amber/15 border border-krusim-amber/30 hover:bg-krusim-amber/20"
             >
-              <Ticket className="w-3.5 h-3.5" />
+              <Ticket className="w-4 h-4" />
               <span>ออกรางวัลสลาก</span>
             </a>
             <button
+              type="button"
               onClick={() => {
                 sessionStorage.removeItem("krusim_admin");
                 window.location.href = "/admin";
               }}
-              className="flex items-center gap-1.5 text-xs text-krusim-muted hover:text-krusim-red transition-colors px-3 py-1.5 rounded-lg hover:bg-krusim-card"
+              className="min-h-[40px] flex items-center gap-1.5 text-xs sm:text-sm text-krusim-gray-light hover:text-red-300 transition-colors px-3 rounded-xl bg-krusim-card/70 border border-krusim-border/60 hover:border-krusim-red/40 hover:bg-krusim-red/10 cursor-pointer"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>ออก</span>
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">ออก</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="container-admin py-6 space-y-6">
-        {/* Room selector */}
-        <div className="flex flex-wrap items-center gap-2">
-          {rooms.map((room) => (
-            <button
-              key={room}
-              onClick={() => setSelectedRoom(room)}
-              className={cn(
-                "px-4 py-2 rounded-xl text-sm font-medium transition-all border",
-                selectedRoom === room
-                  ? "bg-krusim-amber text-white border-krusim-amber"
-                  : "bg-krusim-card text-krusim-muted border-krusim-border hover:border-krusim-amber/40"
-              )}
-            >
-              ม.{room}
-            </button>
-          ))}
+      <main className="container-admin py-5 sm:py-6 space-y-5">
+        {/* Room Selector Bar */}
+        <div className="glass-card rounded-2xl p-3 sm:p-4 flex items-center gap-2">
+          <div className="flex-1 flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap">
+            {rooms.map((room) => (
+              <button
+                key={room}
+                type="button"
+                onClick={() => setSelectedRoom(room)}
+                className={cn(
+                  "shrink-0 min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all border cursor-pointer",
+                  selectedRoom === room
+                    ? "bg-krusim-amber text-white border-krusim-amber shadow-glow-amber"
+                    : "bg-krusim-dark/80 text-krusim-gray-light border-krusim-border hover:border-krusim-amber/45 hover:text-white"
+                )}
+              >
+                ม.{room}
+              </button>
+            ))}
+          </div>
           <button
+            type="button"
             onClick={() => loadStudents(selectedRoom)}
             disabled={loadingStudents}
-            className="ml-auto p-2 rounded-xl bg-krusim-card border border-krusim-border text-krusim-muted hover:text-krusim-white"
+            aria-label="รีเฟรชข้อมูล"
             title="รีเฟรชข้อมูล"
+            className="shrink-0 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-krusim-dark/90 border border-krusim-border text-krusim-gray-light hover:text-krusim-white hover:border-krusim-amber/40 transition-colors cursor-pointer"
           >
-            <RefreshCw className={cn("w-4 h-4", loadingStudents && "animate-spin")} />
+            <RefreshCw className={cn("w-4 h-4", loadingStudents && "animate-spin text-krusim-amber")} />
           </button>
         </div>
 
+        {/* Summary KPI Strip */}
+        <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+          <div className="glass-card rounded-2xl p-3.5 sm:p-4">
+            <p className="text-[11px] sm:text-xs text-krusim-muted">นักเรียนห้อง {selectedRoom}</p>
+            <p className="text-xl sm:text-2xl font-bold tabular-nums text-krusim-white mt-0.5">
+              {students.length} <span className="text-xs font-normal text-krusim-muted">คน</span>
+            </p>
+          </div>
+          <div className="glass-card rounded-2xl p-3.5 sm:p-4">
+            <p className="text-[11px] sm:text-xs text-krusim-muted">ที่เลือกไว้</p>
+            <p className="text-xl sm:text-2xl font-bold tabular-nums text-krusim-amber mt-0.5">
+              {selectedNos.length} <span className="text-xs font-normal text-krusim-muted">คน</span>
+            </p>
+          </div>
+          <div className="glass-card rounded-2xl p-3.5 sm:p-4">
+            <p className="text-[11px] sm:text-xs text-krusim-muted">ยอดเงินรวมห้อง</p>
+            <p className="text-lg sm:text-2xl font-bold tabular-nums text-krusim-emerald-light mt-0.5 truncate">
+              {formatMoney(totalRoomMoney)}
+            </p>
+          </div>
+        </div>
+
         {successMsg && (
-          <div className="flex items-center gap-2 bg-krusim-emerald/10 border border-krusim-emerald/30 rounded-xl px-4 py-3 text-sm text-krusim-emerald-light">
-            <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
+          <div
+            role="status"
+            className="flex items-center gap-2.5 bg-emerald-500/15 border border-emerald-400/35 rounded-2xl px-4 py-3 text-sm text-emerald-200 animate-fade-in"
+          >
+            <CheckCircle2 className="w-5 h-5 flex-shrink-0 text-emerald-400" />
             <span>{successMsg}</span>
           </div>
         )}
 
         {errorMsg && (
-          <div className="flex items-center gap-2 bg-krusim-red/10 border border-krusim-red/25 rounded-xl px-4 py-3 text-sm text-krusim-red">
-            <AlertCircle className="w-5 h-5 flex-shrink-0" />
+          <div
+            role="alert"
+            className="flex items-center gap-2.5 bg-krusim-red/15 border border-krusim-red/35 rounded-2xl px-4 py-3 text-sm text-red-200 animate-fade-in"
+          >
+            <AlertCircle className="w-5 h-5 flex-shrink-0 text-krusim-red" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        {/* Money Action Card */}
-        <div className="glass-card rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-semibold flex items-center gap-2">
-              <Coins className="w-5 h-5 text-krusim-amber" />
-              จัดการเงินนักเรียน ({selectedNos.length} คนที่เลือก)
-            </h2>
-            <div className="flex rounded-xl overflow-hidden border border-krusim-border">
-              <button
-                onClick={() => setIsDeduct(false)}
-                className={cn(
-                  "px-3 py-1.5 text-xs font-medium flex items-center gap-1 transition-colors",
-                  !isDeduct
-                    ? "bg-krusim-emerald text-white"
-                    : "bg-krusim-dark text-krusim-muted"
-                )}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                เพิ่มเงิน
-              </button>
-              <button
-                onClick={() => setIsDeduct(true)}
-                className={cn(
-                  "px-3 py-1.5 text-xs font-medium flex items-center gap-1 transition-colors",
-                  isDeduct
-                    ? "bg-krusim-red text-white"
-                    : "bg-krusim-dark text-krusim-muted"
-                )}
-              >
-                <Minus className="w-3.5 h-3.5" />
-                หักเงิน
-              </button>
-            </div>
-          </div>
-
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-krusim-muted mb-1.5">
-                พิมพ์เลขที่ (คั่นด้วยลูกน้ำ เช่น 1, 5, 18)
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={quickNosInput}
-                  onChange={(e) => setQuickNosInput(e.target.value)}
-                  placeholder="1, 5, 18"
-                  className="flex-1 bg-krusim-dark border border-krusim-border rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-krusim-amber/50"
-                />
+        {/* Responsive 2-column Workspace on Laptop/PC */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          {/* Money Action Card */}
+          <div className="xl:col-span-5 xl:sticky xl:top-20 glass-card rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <h2 className="font-semibold text-base flex items-center gap-2">
+                <Coins className="w-5 h-5 text-krusim-amber" />
+                <span>จัดการเงิน ({selectedNos.length} คน)</span>
+              </h2>
+              <div className="flex rounded-xl overflow-hidden border border-krusim-border">
                 <button
-                  onClick={applyQuickNos}
-                  className="px-3 py-2 rounded-xl bg-krusim-card border border-krusim-border text-xs text-krusim-amber hover:bg-krusim-dark"
+                  type="button"
+                  onClick={() => setIsDeduct(false)}
+                  className={cn(
+                    "min-h-[38px] px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer",
+                    !isDeduct
+                      ? "bg-krusim-emerald text-white"
+                      : "bg-krusim-dark text-krusim-muted hover:text-white"
+                  )}
                 >
-                  เลือก
+                  <Plus className="w-3.5 h-3.5" />
+                  เพิ่มเงิน
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsDeduct(true)}
+                  className={cn(
+                    "min-h-[38px] px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer",
+                    isDeduct
+                      ? "bg-krusim-red text-white"
+                      : "bg-krusim-dark text-krusim-muted hover:text-white"
+                  )}
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                  หักเงิน
                 </button>
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs text-krusim-muted mb-1.5">
-                จำนวนเงิน (บาท)
-              </label>
-              <input
-                type="number"
-                inputMode="numeric"
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                placeholder="กรอกจำนวนเงิน"
-                className="w-full bg-krusim-dark border border-krusim-border rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-krusim-amber/50"
-              />
+            {selectedNos.length > 0 && (
+              <div className="flex items-center justify-between gap-2 bg-krusim-amber/10 border border-krusim-amber/25 rounded-xl px-3.5 py-2 text-xs">
+                <span className="text-krusim-amber-light truncate">
+                  เลขที่ที่เลือก: {selectedNos.slice().sort((a, b) => a - b).join(", ")}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedNos([])}
+                  className="shrink-0 text-krusim-muted hover:text-white underline cursor-pointer"
+                >
+                  ล้าง
+                </button>
+              </div>
+            )}
+
+            <div className="grid sm:grid-cols-2 xl:grid-cols-1 gap-3.5">
+              <div>
+                <label className="block text-xs font-medium text-krusim-gray-light mb-1.5">
+                  พิมพ์เลขที่ (คั่นด้วยลูกน้ำ เช่น 1, 5, 18)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={quickNosInput}
+                    onChange={(e) => setQuickNosInput(e.target.value)}
+                    placeholder="1, 5, 18"
+                    className="flex-1 min-w-0 min-h-[44px] bg-krusim-dark/90 border border-krusim-border rounded-xl px-3.5 py-2 text-sm text-krusim-white placeholder:text-krusim-gray focus:outline-none focus-visible:ring-2 focus-visible:ring-krusim-amber/50 focus:border-krusim-amber transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={applyQuickNos}
+                    className="shrink-0 min-h-[44px] px-4 rounded-xl bg-krusim-card border border-krusim-border text-xs font-semibold text-krusim-amber hover:bg-krusim-dark hover:border-krusim-amber/40 transition-colors cursor-pointer"
+                  >
+                    เลือก
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-krusim-gray-light mb-1.5">
+                  จำนวนเงิน (บาท)
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  value={amountInput}
+                  onChange={(e) => setAmountInput(e.target.value)}
+                  placeholder="กรอกจำนวนเงิน"
+                  className="w-full min-h-[44px] bg-krusim-dark/90 border border-krusim-border rounded-xl px-3.5 py-2 text-base font-bold tabular-nums text-krusim-white placeholder:text-krusim-gray placeholder:font-normal focus:outline-none focus-visible:ring-2 focus-visible:ring-krusim-amber/50 focus:border-krusim-amber transition-all"
+                />
+              </div>
             </div>
-          </div>
 
-          <div className="flex flex-wrap gap-2">
-            {QUICK_AMOUNTS.map((amt) => (
-              <button
-                key={amt}
-                onClick={() => setAmountInput(String(amt))}
-                className="px-3 py-1 rounded-lg bg-krusim-dark border border-krusim-border text-xs text-krusim-muted hover:text-krusim-amber hover:border-krusim-amber/40 transition-colors"
-              >
-                {formatMoney(amt)}
-              </button>
-            ))}
-          </div>
+            <div className="flex flex-wrap gap-2">
+              {QUICK_AMOUNTS.map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  onClick={() => setAmountInput(String(amt))}
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl bg-krusim-dark/90 border border-krusim-border text-xs font-medium tabular-nums text-krusim-gray-light hover:text-krusim-amber hover:border-krusim-amber/45 transition-colors cursor-pointer"
+                >
+                  {formatMoney(amt)}
+                </button>
+              ))}
+            </div>
 
-          <div className="flex flex-col sm:flex-row gap-3">
-            <input
-              type="text"
-              value={noteInput}
-              onChange={(e) => setNoteInput(e.target.value)}
-              placeholder="หมายเหตุ (ไม่บังคับ) เช่น ตอบคำถามถูก, ส่งงานครบ"
-              className="flex-1 bg-krusim-dark border border-krusim-border rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-krusim-amber/50"
-            />
-            <button
-              onClick={handleUpdateMoney}
-              disabled={submitting || selectedNos.length === 0}
-              className={cn(
-                "px-6 py-2.5 rounded-xl font-semibold text-sm text-white flex items-center justify-center gap-2 transition-all disabled:opacity-50",
-                isDeduct
-                  ? "bg-krusim-red hover:opacity-90"
-                  : "bg-gradient-to-r from-krusim-emerald to-krusim-emerald-dark hover:opacity-90"
-              )}
-            >
-              {submitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <>
-                  {isDeduct ? <Minus className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-                  <span>ยืนยัน{isDeduct ? "หักเงิน" : "เพิ่มเงิน"}</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Students Table */}
-        <div className="glass-card rounded-2xl p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 className="font-semibold flex items-center gap-2">
-              <Users className="w-5 h-5 text-krusim-emerald" />
-              รายชื่อนักเรียนห้อง {selectedRoom} ({students.length} คน)
-            </h2>
-            <div className="relative sm:w-64">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-krusim-muted" />
+            <div className="space-y-3">
               <input
                 type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="ค้นหาชื่อหรือเลขที่"
-                className="w-full bg-krusim-dark border border-krusim-border rounded-xl pl-10 pr-4 py-2 text-sm focus:outline-none focus:border-krusim-amber/50 transition-all"
+                value={noteInput}
+                onChange={(e) => setNoteInput(e.target.value)}
+                placeholder="หมายเหตุ (ไม่บังคับ) เช่น ตอบคำถามถูก, ส่งงานครบ"
+                className="w-full min-h-[44px] bg-krusim-dark/90 border border-krusim-border rounded-xl px-3.5 py-2.5 text-sm text-krusim-white placeholder:text-krusim-gray focus:outline-none focus-visible:ring-2 focus-visible:ring-krusim-amber/50 focus:border-krusim-amber transition-all"
               />
+              <button
+                type="button"
+                onClick={handleUpdateMoney}
+                disabled={submitting || selectedNos.length === 0}
+                className={cn(
+                  "w-full min-h-[48px] px-6 py-3 rounded-xl font-semibold text-sm text-white flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer",
+                  isDeduct
+                    ? "bg-krusim-red hover:brightness-110"
+                    : "bg-gradient-to-r from-krusim-emerald to-krusim-emerald-dark shadow-glow-pink hover:brightness-110"
+                )}
+              >
+                {submitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <>
+                    {isDeduct ? <Minus className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                    <span>
+                      ยืนยัน{isDeduct ? "หักเงิน" : "เพิ่มเงิน"} ({selectedNos.length} คน)
+                    </span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
 
-          {loadingStudents ? (
-            <div className="py-12 flex justify-center">
-              <Loader2 className="w-7 h-7 animate-spin text-krusim-amber" />
+          {/* Students List / Table Card */}
+          <div className="xl:col-span-7 glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="font-semibold text-base flex items-center gap-2">
+                <Users className="w-5 h-5 text-krusim-emerald-light" />
+                <span>
+                  รายชื่อนักเรียนห้อง ม.{selectedRoom} ({filteredStudents.length} คน)
+                </span>
+              </h2>
+              <div className="relative sm:w-64">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-krusim-muted" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="ค้นหาชื่อหรือเลขที่"
+                  className="w-full min-h-[42px] bg-krusim-dark/90 border border-krusim-border rounded-xl pl-10 pr-4 py-2 text-sm text-krusim-white placeholder:text-krusim-gray focus:outline-none focus-visible:ring-2 focus-visible:ring-krusim-amber/50 focus:border-krusim-amber transition-all"
+                />
+              </div>
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-krusim-border">
-                    <th className="text-left py-3 px-2 text-krusim-muted font-medium text-xs w-10">
+
+            {loadingStudents ? (
+              <div className="py-12 flex justify-center">
+                <Loader2 className="w-7 h-7 animate-spin text-krusim-amber" />
+              </div>
+            ) : (
+              <>
+                {/* Mobile Card List (< sm) */}
+                <div className="sm:hidden space-y-2">
+                  <div className="flex items-center justify-between px-1 pb-1 text-xs text-krusim-muted">
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={
@@ -372,66 +439,147 @@ export default function AdminDashboardPage() {
                             setSelectedNos([]);
                           }
                         }}
-                        className="rounded border-krusim-border"
+                        className="w-4 h-4 rounded border-krusim-border accent-krusim-amber"
                       />
-                    </th>
-                    <th className="text-left py-3 px-2 text-krusim-muted font-medium text-xs">
-                      เลขที่
-                    </th>
-                    <th className="text-left py-3 px-2 text-krusim-muted font-medium text-xs">
-                      ชื่อ-สกุล
-                    </th>
-                    <th className="text-right py-3 px-2 text-krusim-muted font-medium text-xs">
-                      ยอดเงิน
-                    </th>
-                    <th className="text-right py-3 px-2 text-krusim-muted font-medium text-xs hidden sm:table-cell">
-                      คะแนนรวม
-                    </th>
-                    <th className="text-right py-3 px-2 text-krusim-muted font-medium text-xs">
-                      คะแนนแลก
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
+                      <span>เลือกทั้งหมด</span>
+                    </label>
+                    <span>แตะเพื่อเลือกนักเรียน</span>
+                  </div>
+
                   {filteredStudents.map((st) => {
                     const checked = selectedNos.includes(st.no);
                     return (
-                      <tr
+                      <div
                         key={st.no}
                         onClick={() => toggleStudent(st.no)}
                         className={cn(
-                          "border-b border-krusim-border/40 cursor-pointer transition-colors",
-                          checked ? "bg-krusim-amber/10" : "hover:bg-krusim-dark/50"
+                          "rounded-xl p-3.5 border flex items-center justify-between gap-3 cursor-pointer transition-colors",
+                          checked
+                            ? "bg-krusim-amber/15 border-krusim-amber/40"
+                            : "bg-krusim-dark/80 border-krusim-border/50"
                         )}
                       >
-                        <td className="py-2.5 px-2" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center gap-3 min-w-0">
                           <input
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleStudent(st.no)}
-                            className="rounded border-krusim-border"
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-4 h-4 rounded border-krusim-border accent-krusim-amber shrink-0"
                           />
-                        </td>
-                        <td className="py-2.5 px-2 font-mono text-xs text-krusim-muted">
-                          {st.no}
-                        </td>
-                        <td className="py-2.5 px-2 font-medium">{st.name}</td>
-                        <td className="py-2.5 px-2 text-right font-semibold text-krusim-emerald-light">
-                          {formatMoney(st.money)}
-                        </td>
-                        <td className="py-2.5 px-2 text-right text-krusim-muted hidden sm:table-cell">
-                          {st.scores?.total100 ?? "-"}
-                        </td>
-                        <td className="py-2.5 px-2 text-right text-krusim-amber">
-                          {st.redeemedPoints ?? 0}
-                        </td>
-                      </tr>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-krusim-white truncate">
+                              <span className="font-mono text-xs text-krusim-muted mr-1.5">
+                                #{st.no}
+                              </span>
+                              {st.name}
+                            </p>
+                            <p className="text-xs text-krusim-muted mt-0.5 tabular-nums">
+                              คะแนนรวม {st.scores?.total100 ?? "-"} • แลก {st.redeemedPoints ?? 0}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-sm font-bold tabular-nums text-krusim-emerald-light">
+                            {formatMoney(st.money)}
+                          </p>
+                          <p className="text-[10px] text-krusim-muted">บาท</p>
+                        </div>
+                      </div>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-          )}
+                </div>
+
+                {/* Tablet / Laptop / PC Table (>= sm) */}
+                <div className="hidden sm:block overflow-x-auto max-h-[620px] overflow-y-auto rounded-xl border border-krusim-border/45">
+                  <table className="w-full text-sm">
+                    <thead className="sticky top-0 z-10 bg-krusim-dark/95 backdrop-blur">
+                      <tr className="border-b border-krusim-border">
+                        <th className="text-left py-3 px-3 text-krusim-muted font-medium text-xs w-10">
+                          <input
+                            type="checkbox"
+                            aria-label="เลือกนักเรียนทั้งหมด"
+                            checked={
+                              filteredStudents.length > 0 &&
+                              filteredStudents.every((s) => selectedNos.includes(s.no))
+                            }
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedNos(filteredStudents.map((s) => s.no));
+                              } else {
+                                setSelectedNos([]);
+                              }
+                            }}
+                            className="w-4 h-4 rounded border-krusim-border accent-krusim-amber cursor-pointer"
+                          />
+                        </th>
+                        <th className="text-left py-3 px-2 text-krusim-muted font-medium text-xs">
+                          เลขที่
+                        </th>
+                        <th className="text-left py-3 px-2 text-krusim-muted font-medium text-xs">
+                          ชื่อ-สกุล
+                        </th>
+                        <th className="text-right py-3 px-3 text-krusim-muted font-medium text-xs">
+                          ยอดเงิน
+                        </th>
+                        <th className="text-right py-3 px-3 text-krusim-muted font-medium text-xs">
+                          คะแนนรวม
+                        </th>
+                        <th className="text-right py-3 px-3 text-krusim-muted font-medium text-xs">
+                          คะแนนแลก
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredStudents.map((st) => {
+                        const checked = selectedNos.includes(st.no);
+                        return (
+                          <tr
+                            key={st.no}
+                            onClick={() => toggleStudent(st.no)}
+                            className={cn(
+                              "border-b border-krusim-border/35 cursor-pointer transition-colors",
+                              checked
+                                ? "bg-krusim-amber/15"
+                                : "hover:bg-krusim-dark/60"
+                            )}
+                          >
+                            <td
+                              className="py-3 px-3"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleStudent(st.no)}
+                                aria-label={`เลือกเลขที่ ${st.no}`}
+                                className="w-4 h-4 rounded border-krusim-border accent-krusim-amber cursor-pointer"
+                              />
+                            </td>
+                            <td className="py-3 px-2 font-mono text-xs text-krusim-muted tabular-nums">
+                              {st.no}
+                            </td>
+                            <td className="py-3 px-2 font-medium text-krusim-white">
+                              {st.name}
+                            </td>
+                            <td className="py-3 px-3 text-right font-semibold tabular-nums text-krusim-emerald-light">
+                              {formatMoney(st.money)}
+                            </td>
+                            <td className="py-3 px-3 text-right tabular-nums text-krusim-gray-light">
+                              {st.scores?.total100 ?? "-"}
+                            </td>
+                            <td className="py-3 px-3 text-right font-semibold tabular-nums text-krusim-amber">
+                              {st.redeemedPoints ?? 0}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </main>
     </div>

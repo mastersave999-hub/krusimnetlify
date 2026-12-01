@@ -132,77 +132,127 @@ export default function HomePage() {
   }
 
   return (
-    <div className="min-h-screen relative flex flex-col items-center justify-center p-4 overflow-hidden">
+    <div className="min-h-screen relative flex flex-col items-center justify-center px-4 py-8 sm:py-12 overflow-hidden">
       <FloatingIcons />
 
-      <div className="relative z-10 w-full max-w-sm space-y-6 animate-fade-in">
-        <div className="text-center mb-2">
-          <div className="text-7xl mb-1 mascot-wave inline-block select-none">🐰</div>
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-krusim-pink to-krusim-pink-dark shadow-glow-pink mb-3 ml-2 align-middle">
-            <Sparkles className="w-8 h-8 text-white" />
+      <div className="relative z-10 w-full max-w-md space-y-6 animate-fade-in">
+        {/* Brand Header */}
+        <div className="text-center space-y-2.5">
+          <div className="inline-flex items-center justify-center gap-3 mb-1">
+            <span className="text-5xl sm:text-6xl mascot-wave inline-block select-none">
+              🐰
+            </span>
+            <div className="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-krusim-pink to-krusim-pink-dark shadow-glow-pink border border-white/15">
+              <Sparkles className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
+            </div>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
+          <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight">
             <span className="gradient-text-pink">Kru</span>
             <span className="gradient-text-amber">Sim</span>
           </h1>
-          <p className="text-krusim-muted text-sm mt-1">
-            ระบบธนาคารประจำวิชาของครูซิ้ม 🌸
+          <p className="text-krusim-muted text-sm sm:text-base">
+            ระบบธนาคารและติดตามคะแนนประจำวิชาครูซิ้ม 🌸
           </p>
         </div>
 
-        <div className="glass-card rounded-3xl p-6 space-y-5">
+        {/* Main Card */}
+        <div className="glass-card rounded-3xl p-6 sm:p-8 space-y-6">
+          {/* Step Indicator */}
+          {!loading && (
+            <div className="flex items-center justify-center gap-2 text-xs">
+              <span
+                className={
+                  step === "select"
+                    ? "px-3 py-1 rounded-full bg-krusim-pink/20 text-krusim-pink-light border border-krusim-pink/35 font-medium"
+                    : "px-3 py-1 rounded-full bg-krusim-dark/70 text-krusim-muted border border-krusim-border/50"
+                }
+              >
+                1. เลือกห้องและเลขที่
+              </span>
+              <span className="text-krusim-border">→</span>
+              <span
+                className={
+                  step !== "select"
+                    ? "px-3 py-1 rounded-full bg-krusim-pink/20 text-krusim-pink-light border border-krusim-pink/35 font-medium"
+                    : "px-3 py-1 rounded-full bg-krusim-dark/70 text-krusim-muted border border-krusim-border/50"
+                }
+              >
+                2. {step === "set_pin" ? "ตั้งรหัส PIN" : "ยืนยัน PIN"}
+              </span>
+            </div>
+          )}
+
           {loading ? (
-            <div className="py-10 flex flex-col items-center justify-center gap-3 text-krusim-muted">
-              <Loader2 className="w-7 h-7 animate-spin text-krusim-pink" />
+            <div className="py-12 flex flex-col items-center justify-center gap-3 text-krusim-muted">
+              <Loader2 className="w-8 h-8 animate-spin text-krusim-pink" />
               <span className="text-sm">กำลังเชื่อมต่อระบบ...</span>
             </div>
           ) : step === "select" ? (
             <form onSubmit={handleLookupStudent} className="space-y-4">
-              <h2 className="text-xl font-bold text-center gradient-text-pink">
-                เข้าสู่ระบบ 🔑
-              </h2>
-              <div>
-                <label className="block text-xs text-krusim-muted mb-1.5">
-                  เลือกห้องเรียน
-                </label>
-                <div className="relative">
-                  <select
-                    value={selectedRoom}
-                    onChange={(e) => setSelectedRoom(e.target.value)}
-                    className="w-full bg-krusim-dark border border-krusim-border rounded-xl px-4 py-3 text-sm appearance-none focus:outline-none focus:border-krusim-emerald/60 transition-all"
-                  >
-                    {rooms.map((room) => (
-                      <option key={room} value={room}>
-                        ห้อง ม.{room}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-krusim-muted pointer-events-none" />
-                </div>
+              <div className="text-center pb-1">
+                <h2 className="font-display text-2xl font-bold gradient-text-pink">
+                  เข้าสู่ระบบนักเรียน
+                </h2>
+                <p className="text-xs text-krusim-muted mt-1">
+                  เลือกห้องเรียนและกรอกเลขที่ของคุณเพื่อเริ่มต้น
+                </p>
               </div>
 
-              <div>
-                <label className="block text-xs text-krusim-muted mb-1.5">
-                  เลขที่นักเรียน
-                </label>
-                <div className="relative">
-                  <Hash className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-krusim-muted" />
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={60}
-                    value={studentNo}
-                    onChange={(e) => setStudentNo(e.target.value)}
-                    placeholder="กรอกเลขที่ เช่น 1"
-                    className="w-full bg-krusim-dark border border-krusim-border rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:border-krusim-emerald/60 transition-all"
-                  />
+              <div className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="student-room"
+                    className="block text-xs font-medium text-krusim-gray-light mb-1.5"
+                  >
+                    เลือกห้องเรียน
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="student-room"
+                      value={selectedRoom}
+                      onChange={(e) => setSelectedRoom(e.target.value)}
+                      className="w-full min-h-[48px] bg-krusim-dark/90 border border-krusim-border rounded-xl px-4 py-3 text-sm sm:text-base text-krusim-white appearance-none focus:outline-none focus-visible:ring-2 focus-visible:ring-krusim-pink/50 focus:border-krusim-pink transition-all cursor-pointer"
+                    >
+                      {rooms.map((room) => (
+                        <option key={room} value={room}>
+                          ห้อง ม.{room}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-krusim-muted pointer-events-none" />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="student-no"
+                    className="block text-xs font-medium text-krusim-gray-light mb-1.5"
+                  >
+                    เลขที่นักเรียน
+                  </label>
+                  <div className="relative">
+                    <Hash className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-krusim-muted" />
+                    <input
+                      id="student-no"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={60}
+                      value={studentNo}
+                      onChange={(e) => setStudentNo(e.target.value)}
+                      placeholder="กรอกเลขที่ เช่น 1"
+                      className="w-full min-h-[48px] bg-krusim-dark/90 border border-krusim-border rounded-xl pl-10 pr-4 py-3 text-sm sm:text-base text-krusim-white placeholder:text-krusim-gray focus:outline-none focus-visible:ring-2 focus-visible:ring-krusim-pink/50 focus:border-krusim-pink transition-all"
+                    />
+                  </div>
                 </div>
               </div>
 
               {error && (
-                <div className="flex items-center gap-2 bg-krusim-red/10 border border-krusim-red/25 rounded-xl px-3.5 py-2.5 text-xs text-krusim-red">
-                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <div
+                  role="alert"
+                  className="flex items-center gap-2.5 bg-krusim-red/10 border border-krusim-red/30 rounded-xl px-3.5 py-3 text-xs sm:text-sm text-red-300"
+                >
+                  <AlertCircle className="w-4 h-4 flex-shrink-0 text-krusim-red" />
                   <span>{error}</span>
                 </div>
               )}
@@ -210,13 +260,13 @@ export default function HomePage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full bg-gradient-to-r from-krusim-emerald to-krusim-emerald-dark text-white font-semibold py-3 rounded-xl hover:opacity-90 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full min-h-[48px] bg-gradient-to-r from-krusim-emerald to-krusim-emerald-dark text-white font-semibold py-3 rounded-xl shadow-glow-pink hover:brightness-110 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-krusim-pink-light transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 {submitting ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
                 ) : (
                   <>
-                    <span>เข้าสู่ระบบ</span>
+                    <span>ดำเนินการต่อ</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
@@ -226,11 +276,13 @@ export default function HomePage() {
             <form onSubmit={handleVerifyPin} className="space-y-5 animate-fade-in">
               <div className="text-center">
                 <div className="w-12 h-12 rounded-2xl bg-krusim-emerald/15 border border-krusim-emerald/30 flex items-center justify-center mx-auto mb-3">
-                  <Lock className="w-6 h-6 text-krusim-emerald" />
+                  <Lock className="w-6 h-6 text-krusim-emerald-light" />
                 </div>
-                <p className="font-bold text-lg text-krusim-white">{student.name}</p>
-                <p className="text-xs text-krusim-muted mt-0.5">
-                  ห้อง {selectedRoom} เลขที่ {student.no}
+                <p className="font-bold text-lg sm:text-xl text-krusim-white">
+                  {student.name}
+                </p>
+                <p className="text-xs sm:text-sm text-krusim-muted mt-0.5">
+                  ห้อง ม.{selectedRoom} • เลขที่ {student.no}
                 </p>
                 <p className="text-xs text-krusim-gray-light mt-3">
                   กรุณากรอกรหัส PIN 4 หลักเพื่อเข้าใช้งาน
@@ -240,8 +292,11 @@ export default function HomePage() {
               <PinInput value={pin} onChange={setPin} disabled={submitting} />
 
               {error && (
-                <div className="flex items-center gap-2 bg-krusim-red/10 border border-krusim-red/25 rounded-xl px-3.5 py-2.5 text-xs text-krusim-red">
-                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <div
+                  role="alert"
+                  className="flex items-center gap-2.5 bg-krusim-red/10 border border-krusim-red/30 rounded-xl px-3.5 py-3 text-xs sm:text-sm text-red-300"
+                >
+                  <AlertCircle className="w-4 h-4 flex-shrink-0 text-krusim-red" />
                   <span>{error}</span>
                 </div>
               )}
@@ -249,7 +304,7 @@ export default function HomePage() {
               <button
                 type="submit"
                 disabled={submitting || pin.length !== 4}
-                className="w-full bg-gradient-to-r from-krusim-emerald to-krusim-emerald-dark text-white font-semibold py-3 rounded-xl hover:opacity-90 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full min-h-[48px] bg-gradient-to-r from-krusim-emerald to-krusim-emerald-dark text-white font-semibold py-3 rounded-xl shadow-glow-pink hover:brightness-110 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-krusim-pink-light transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 {submitting ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
@@ -264,7 +319,7 @@ export default function HomePage() {
                   setStep("select");
                   setError("");
                 }}
-                className="w-full text-sm text-krusim-muted hover:text-krusim-white transition-colors py-2"
+                className="w-full min-h-[44px] text-sm text-krusim-muted hover:text-krusim-white rounded-xl hover:bg-krusim-dark/60 transition-colors py-2 cursor-pointer"
               >
                 ← เปลี่ยนห้องเรียนหรือเลขที่
               </button>
@@ -275,24 +330,26 @@ export default function HomePage() {
                 <div className="w-12 h-12 rounded-2xl bg-krusim-amber/15 border border-krusim-amber/30 flex items-center justify-center mx-auto mb-3">
                   <ShieldCheck className="w-6 h-6 text-krusim-amber" />
                 </div>
-                <p className="font-bold text-lg text-krusim-white">{student.name}</p>
-                <p className="text-xs text-krusim-muted mt-0.5">
-                  ห้อง {selectedRoom} เลขที่ {student.no}
+                <p className="font-bold text-lg sm:text-xl text-krusim-white">
+                  {student.name}
                 </p>
-                <p className="text-xs text-krusim-amber mt-2">
+                <p className="text-xs sm:text-sm text-krusim-muted mt-0.5">
+                  ห้อง ม.{selectedRoom} • เลขที่ {student.no}
+                </p>
+                <p className="text-xs text-krusim-amber-light mt-2">
                   เข้าใช้งานครั้งแรก! ตั้งรหัส PIN 4 หลักของคุณ
                 </p>
               </div>
 
-              <div className="space-y-3">
+              <div className="space-y-4 pt-1">
                 <div>
-                  <p className="text-xs text-krusim-muted text-center mb-1.5">
+                  <p className="text-xs font-medium text-krusim-gray-light text-center mb-2">
                     ตั้งรหัส PIN (4 หลัก)
                   </p>
                   <PinInput value={pin} onChange={setPin} disabled={submitting} />
                 </div>
                 <div>
-                  <p className="text-xs text-krusim-muted text-center mb-1.5">
+                  <p className="text-xs font-medium text-krusim-gray-light text-center mb-2">
                     ยืนยันรหัส PIN อีกครั้ง
                   </p>
                   <PinInput value={confirmPin} onChange={setConfirmPin} disabled={submitting} />
@@ -300,8 +357,11 @@ export default function HomePage() {
               </div>
 
               {error && (
-                <div className="flex items-center gap-2 bg-krusim-red/10 border border-krusim-red/25 rounded-xl px-3.5 py-2.5 text-xs text-krusim-red">
-                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <div
+                  role="alert"
+                  className="flex items-center gap-2.5 bg-krusim-red/10 border border-krusim-red/30 rounded-xl px-3.5 py-3 text-xs sm:text-sm text-red-300"
+                >
+                  <AlertCircle className="w-4 h-4 flex-shrink-0 text-krusim-red" />
                   <span>{error}</span>
                 </div>
               )}
@@ -309,7 +369,7 @@ export default function HomePage() {
               <button
                 type="submit"
                 disabled={submitting || pin.length !== 4 || confirmPin.length !== 4}
-                className="w-full bg-gradient-to-r from-krusim-amber to-krusim-amber-dark text-white font-semibold py-3 rounded-xl hover:opacity-90 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full min-h-[48px] bg-gradient-to-r from-krusim-amber to-krusim-amber-dark text-white font-semibold py-3 rounded-xl shadow-glow-amber hover:brightness-110 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-krusim-amber-light transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 {submitting ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
@@ -324,7 +384,7 @@ export default function HomePage() {
                   setStep("select");
                   setError("");
                 }}
-                className="w-full text-sm text-krusim-muted hover:text-krusim-white transition-colors py-2"
+                className="w-full min-h-[44px] text-sm text-krusim-muted hover:text-krusim-white rounded-xl hover:bg-krusim-dark/60 transition-colors py-2 cursor-pointer"
               >
                 ← เปลี่ยนห้องเรียนหรือเลขที่
               </button>
@@ -335,7 +395,7 @@ export default function HomePage() {
         <div className="text-center">
           <a
             href="/admin"
-            className="text-xs text-krusim-gray hover:text-krusim-muted transition-colors"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs text-krusim-gray-light hover:text-krusim-white hover:bg-krusim-card/60 border border-transparent hover:border-krusim-border/50 transition-all"
           >
             สำหรับครูซิ้ม (Admin Studio) →
           </a>
