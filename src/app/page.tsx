@@ -135,30 +135,32 @@ export default function HomePage() {
     <div className="min-h-screen relative flex flex-col items-center justify-center p-4 overflow-hidden">
       <FloatingIcons />
 
-      <div className="relative z-10 w-full max-w-md space-y-6 animate-fade-in">
-        <div className="text-center space-y-2">
-          <div className="inline-flex items-center gap-2 bg-krusim-emerald/10 border border-krusim-emerald/25 rounded-full px-4 py-1.5 mb-2">
-            <Sparkles className="w-4 h-4 text-krusim-emerald" />
-            <span className="text-xs font-medium text-krusim-emerald-light">
-              KruSim Classroom Economy
-            </span>
+      <div className="relative z-10 w-full max-w-sm space-y-6 animate-fade-in">
+        <div className="text-center mb-2">
+          <div className="text-7xl mb-1 mascot-wave inline-block select-none">🐰</div>
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-krusim-pink to-krusim-pink-dark shadow-glow-pink mb-3 ml-2 align-middle">
+            <Sparkles className="w-8 h-8 text-white" />
           </div>
-          <h1 className="text-4xl font-bold font-santee gradient-text-emerald">
-            KruSim Bank
+          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
+            <span className="gradient-text-pink">Kru</span>
+            <span className="gradient-text-amber">Sim</span>
           </h1>
-          <p className="text-sm text-krusim-muted">
-            ธนาคารห้องเรียน • สลากกินแบ่ง • เช็กคะแนนเรียลไทม์
+          <p className="text-krusim-muted text-sm mt-1">
+            ระบบธนาคารประจำวิชาของครูซิ้ม 🌸
           </p>
         </div>
 
-        <div className="glass-card rounded-2xl p-6 space-y-5">
+        <div className="glass-card rounded-3xl p-6 space-y-5">
           {loading ? (
             <div className="py-10 flex flex-col items-center justify-center gap-3 text-krusim-muted">
-              <Loader2 className="w-7 h-7 animate-spin text-krusim-emerald" />
+              <Loader2 className="w-7 h-7 animate-spin text-krusim-pink" />
               <span className="text-sm">กำลังเชื่อมต่อระบบ...</span>
             </div>
           ) : step === "select" ? (
             <form onSubmit={handleLookupStudent} className="space-y-4">
+              <h2 className="text-xl font-bold text-center gradient-text-pink">
+                เข้าสู่ระบบ 🔑
+              </h2>
               <div>
                 <label className="block text-xs text-krusim-muted mb-1.5">
                   เลือกห้องเรียน

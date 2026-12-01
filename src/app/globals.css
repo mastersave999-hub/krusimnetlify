@@ -1,3 +1,5 @@
+@import url("https://fonts.googleapis.com/css2?family=Itim&family=Noto+Sans+Thai:wght@300;400;500;600;700;800;900&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -15,9 +17,13 @@
 }
 
 body {
-  background-color: #1a0a12;
+  background: linear-gradient(135deg, #1a0a12, #2d1225 50%, #1a0a1e);
+  background-attachment: fixed;
   color: #fdf2f8;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif;
+  font-family: "Itim", "Noto Sans Thai", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
   min-height: 100vh;
 }
 
@@ -57,19 +63,39 @@ body {
 }
 
 .gradient-text-emerald {
-  background: linear-gradient(135deg, #f472b6 0%, #ec4899 50%, #fbbf24 100%);
+  background: linear-gradient(135deg, #ec4899, #f472b6);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
+  background-clip: text;
 }
 
 .gradient-text-amber {
-  background: linear-gradient(135deg, #fde68a 0%, #f59e0b 50%, #f472b6 100%);
+  background: linear-gradient(135deg, #f59e0b, #fbbf24);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.gradient-text-pink {
+  background: linear-gradient(135deg, #ec4899, #a855f7);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.gradient-text-rose {
+  background: linear-gradient(135deg, #f43f5e, #ec4899);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
 }
 
 .shadow-glow-emerald {
   box-shadow: 0 0 20px rgba(236, 72, 153, 0.25);
+}
+
+.shadow-glow-pink {
+  box-shadow: 0 0 24px rgba(236, 72, 153, 0.35);
 }
 
 .shadow-glow-amber {
@@ -78,6 +104,34 @@ body {
 
 .safe-area-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.sticker-float-a {
+  animation: floatA 4s ease-in-out infinite;
+}
+
+.sticker-float-b {
+  animation: floatB 5s ease-in-out infinite;
+}
+
+.sticker-float-c {
+  animation: floatC 3.5s ease-in-out infinite;
+}
+
+.sticker-float-d {
+  animation: floatD 6s ease-in-out infinite;
+}
+
+.sticker-twinkle {
+  animation: twinkle 2s ease-in-out infinite;
+}
+
+.sticker-heartbeat {
+  animation: heartbeat 1.5s ease-in-out infinite;
+}
+
+.mascot-wave {
+  animation: mascotWave 2s ease-in-out infinite;
 }
 
 @keyframes fadeIn {
@@ -109,10 +163,43 @@ body {
 
 @keyframes floatA {
   0%, 100% { transform: translateY(0) rotate(0deg); }
-  50% { transform: translateY(-16px) rotate(8deg); }
+  33% { transform: translateY(-18px) rotate(8deg); }
+  66% { transform: translateY(-8px) rotate(-5deg); }
 }
 
 @keyframes floatB {
   0%, 100% { transform: translateY(0) rotate(0deg); }
-  50% { transform: translateY(14px) rotate(-8deg); }
+  40% { transform: translateY(-22px) rotate(-10deg); }
+  70% { transform: translateY(-6px) rotate(6deg); }
+}
+
+@keyframes floatC {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-14px) scale(1.1); }
+}
+
+@keyframes floatD {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  25% { transform: translateY(-10px) rotate(15deg); }
+  75% { transform: translateY(-20px) rotate(-10deg); }
+}
+
+@keyframes twinkle {
+  0%, 100% { opacity: 0.4; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
+
+@keyframes heartbeat {
+  0%, 100% { transform: scale(1); }
+  25% { transform: scale(1.15); }
+  50% { transform: scale(1); }
+  75% { transform: scale(1.08); }
+}
+
+@keyframes mascotWave {
+  0%, 100% { transform: rotate(0deg); transform-origin: bottom center; }
+  20% { transform: rotate(-8deg); }
+  40% { transform: rotate(8deg); }
+  60% { transform: rotate(-5deg); }
+  80% { transform: rotate(5deg); }
 }

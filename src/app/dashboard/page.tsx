@@ -32,6 +32,7 @@ import {
   getTransactionLabel,
 } from "@/lib/utils";
 import { Modal } from "@/components/Modal";
+import { FloatingIcons } from "@/components/FloatingIcons";
 import type { LotteryTicket, Student, Transaction } from "@/lib/types";
 
 type TabType = "home" | "transfer" | "points" | "lotto" | "history";
@@ -270,17 +271,21 @@ export default function DashboardPage() {
     : "";
 
   return (
-    <div className="min-h-screen bg-krusim-black pb-24">
+    <div className="min-h-screen relative overflow-x-hidden pb-24">
+      <FloatingIcons variant="dashboard" />
       {/* Header */}
       <header className="border-b border-krusim-border bg-krusim-black/80 backdrop-blur-lg sticky top-0 z-30">
         <div className="container-app flex items-center justify-between py-3">
-          <div>
-            <p className="text-sm font-bold text-krusim-white truncate max-w-[200px]">
-              {student.name}
-            </p>
-            <p className="text-[11px] text-krusim-muted">
-              ห้อง {session.room} เลขที่ {student.no}
-            </p>
+          <div className="flex items-center gap-2.5">
+            <span className="text-2xl mascot-wave inline-block select-none">🐰</span>
+            <div>
+              <p className="text-sm font-bold text-krusim-white truncate max-w-[180px]">
+                {student.name}
+              </p>
+              <p className="text-[11px] text-krusim-muted">
+                ห้อง {session.room} เลขที่ {student.no} 🌸
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <button
