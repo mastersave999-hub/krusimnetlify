@@ -5,6 +5,15 @@ import {
   GOOGLE_SHEET_ID,
   KNOWN_ROOM_GIDS,
 } from "@/lib/constants";
+import {
+  ADMIN_TOKEN_TTL_MS,
+  STUDENT_TOKEN_TTL_MS,
+  checkLock,
+  clearFailures,
+  registerFailure,
+  signToken,
+  verifyToken,
+} from "@/lib/auth";
 import type {
   LotteryTicket,
   LottoWinner,
@@ -265,6 +274,68 @@ function extractStudentAssignments(
   };
 }
 
+// ---------------------------------------------------------------------------
+// Security layer: signed tokens, PIN rate limiting, server-side admin auth
+// ---------------------------------------------------------------------------
+
+const STUDENT_ACTIONS_BY_SELF = new Set([
+  "redeemPoints",
+  "buyLotto",
+  "getMyLotteries",
+  "getMyTransactions",
+]);
+const ADMIN_ACTIONS = new Set([
+  "updateSettings",
+  "adminUpdateMoney",
+  "drawLotto",
+  "getAllPendingLotteries",
+]);
+
+let secretCache: { value: string; ts: number } | null = null;
+
+async function getSecretMaterial(): Promise<string> {
+  if (secretCache && Date.now() - secretCache.ts < 5 * 60 * 1000) return secretCache.value;
+  const res = await callGas("getSettings", {});
+  const pw = res?.data?.admin_password;
+  if (!res?.success || pw === undefined || pw === null) {
+    throw new Error("ไม่สามารถตรวจสอบสิทธิ์ได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง");
+  }
+  const value = `${String(pw)}|${getGasUrl()}`;
+  secretCache = { value, ts: Date.now() };
+  return value;
+}
+
+function clientIp(req: NextRequest): string {
+  return (
+    req.headers.get("x-nf-client-connection-ip") ||
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    "unknown"
+  );
+}
+
+function authError(msg = "กรุณาเข้าสู่ระบบใหม่อีกครั้ง") {
+  return NextResponse.json({ success: false, error: msg, code: "AUTH" }, { status: 401 });
+}
+
+function lockMessage(ms: number) {
+  const min = Math.max(1, Math.ceil(ms / 60000));
+  return `ลองผิดหลายครั้งเกินไป กรุณารอประมาณ ${min} นาทีแล้วลองใหม่`;
+}
+
+function sanitizeStudent<T extends Record<string, unknown> | null | undefined>(s: T): T {
+  if (!s || typeof s !== "object") return s;
+  // Never expose the real PIN to the browser — only whether one is set.
+  return { ...s, pin: s.pin ? "1" : "" } as T;
+}
+
+interface DrawRecord {
+  drawnAt: string;
+  drawResult: { prize1st?: string; front3?: string; back3?: string; back2?: string };
+  winners: LottoWinner[];
+  totalPaid: number;
+}
+let lastDrawCache: DrawRecord | null = null;
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -275,6 +346,161 @@ export async function POST(req: NextRequest) {
         { success: false, error: "Missing action" },
         { status: 400 }
       );
+    }
+
+    const ip = clientIp(req);
+
+    // ---- Admin login (server-side password check, returns signed token) ----
+    if (action === "adminLogin") {
+      const ipKey = `admin:${ip}`;
+      const locked = checkLock(ipKey);
+      if (locked) {
+        return NextResponse.json(
+          { success: false, error: lockMessage(locked) },
+          { status: 429 }
+        );
+      }
+      const settingsRes = await callGas("getSettings", {});
+      const real = settingsRes?.data?.admin_password;
+      const given = String(params.password ?? "");
+      if (!settingsRes?.success || real === undefined || real === null) {
+        return NextResponse.json(
+          { success: false, error: "ไม่สามารถตรวจสอบรหัสผ่านได้ในขณะนี้" },
+          { status: 502 }
+        );
+      }
+      if (!given || given !== String(real)) {
+        registerFailure(ipKey, 5, 10 * 60 * 1000);
+        return NextResponse.json({ success: true, data: false });
+      }
+      clearFailures(ipKey);
+      const material = `${String(real)}|${getGasUrl()}`;
+      secretCache = { value: material, ts: Date.now() };
+      const token = signToken(
+        { t: "admin", exp: Date.now() + ADMIN_TOKEN_TTL_MS },
+        material
+      );
+      return NextResponse.json({ success: true, data: true, token });
+    }
+
+    // ---- Resolve caller identity from tokens (if any) ----
+    const studentTokenRaw = req.headers.get("x-student-token");
+    const adminTokenRaw = req.headers.get("x-admin-token");
+    let studentAuth: { room: string; no: number } | null = null;
+    let isAdmin = false;
+    const needsAuthCheck =
+      ADMIN_ACTIONS.has(action) ||
+      STUDENT_ACTIONS_BY_SELF.has(action) ||
+      action === "transfer" ||
+      action === "getSettings";
+    if (needsAuthCheck && (studentTokenRaw || adminTokenRaw)) {
+      const material = await getSecretMaterial();
+      const a = verifyToken(adminTokenRaw, material);
+      if (a?.t === "admin") isAdmin = true;
+      const s = verifyToken(studentTokenRaw, material);
+      if (s?.t === "student") studentAuth = { room: s.room, no: s.no };
+    }
+
+    if (ADMIN_ACTIONS.has(action) && !isAdmin) {
+      return authError("ต้องเข้าสู่ระบบผู้ดูแลก่อน");
+    }
+
+    if (STUDENT_ACTIONS_BY_SELF.has(action)) {
+      if (
+        !studentAuth ||
+        studentAuth.room !== String(params.room) ||
+        studentAuth.no !== Number(params.no)
+      ) {
+        return authError();
+      }
+    }
+
+    if (action === "transfer") {
+      if (
+        !studentAuth ||
+        studentAuth.room !== String(params.fromRoom) ||
+        studentAuth.no !== Number(params.fromNo)
+      ) {
+        return authError();
+      }
+    }
+
+    // ---- verifyPin: rate limit + issue persistent student token ----
+    if (action === "verifyPin") {
+      const room = String(params.room || "");
+      const no = Number(params.no);
+      const keyStudent = `pin:${room}:${no}`;
+      const keyIp = `pinip:${ip}`;
+      const locked = Math.max(checkLock(keyStudent), checkLock(keyIp));
+      if (locked) {
+        return NextResponse.json(
+          { success: false, error: lockMessage(locked) },
+          { status: 429 }
+        );
+      }
+      const gasRes = await callGas("verifyPin", params);
+      if (gasRes?.success && gasRes.data === true) {
+        clearFailures(keyStudent);
+        const material = await getSecretMaterial();
+        const token = signToken(
+          { t: "student", room, no, exp: Date.now() + STUDENT_TOKEN_TTL_MS },
+          material
+        );
+        return NextResponse.json({ ...gasRes, token });
+      }
+      if (gasRes?.success) {
+        registerFailure(keyStudent, 5, 5 * 60 * 1000);
+        registerFailure(keyIp, 30, 5 * 60 * 1000);
+      }
+      return NextResponse.json(gasRes);
+    }
+
+    // ---- setPin: only allowed when no PIN exists yet ----
+    if (action === "setPin") {
+      const room = String(params.room || "");
+      const no = Number(params.no);
+      const existing = await callGas("getStudent", { room, no });
+      if (existing?.success && existing.data?.pin) {
+        return NextResponse.json({
+          success: false,
+          error: "บัญชีนี้ตั้งรหัส PIN แล้ว หากลืมรหัสกรุณาแจ้งครูเพื่อรีเซ็ต",
+        });
+      }
+      const gasRes = await callGas("setPin", params);
+      if (gasRes?.success && gasRes.data === true) {
+        const material = await getSecretMaterial();
+        const token = signToken(
+          { t: "student", room, no, exp: Date.now() + STUDENT_TOKEN_TTL_MS },
+          material
+        );
+        return NextResponse.json({ ...gasRes, token });
+      }
+      return NextResponse.json(gasRes);
+    }
+
+    // ---- getStudents: hide PINs ----
+    if (action === "getStudents") {
+      const gasRes = await callGas("getStudents", params);
+      if (gasRes?.success && Array.isArray(gasRes.data)) {
+        gasRes.data = gasRes.data.map((s: Record<string, unknown>) => sanitizeStudent(s));
+      }
+      return NextResponse.json(gasRes);
+    }
+
+    // ---- getLastDraw: latest lotto result visible to everyone ----
+    if (action === "getLastDraw") {
+      if (lastDrawCache) return NextResponse.json({ success: true, data: lastDrawCache });
+      try {
+        const res = await callGas("getSettings", {});
+        const raw = res?.data?.last_draw;
+        if (typeof raw === "string" && raw.trim().startsWith("{")) {
+          lastDrawCache = JSON.parse(raw) as DrawRecord;
+          return NextResponse.json({ success: true, data: lastDrawCache });
+        }
+      } catch (err) {
+        console.error("getLastDraw failed:", err);
+      }
+      return NextResponse.json({ success: true, data: null });
     }
 
     // Handle getRooms: cache for 60s and fall back to known rooms if GAS is slow/unavailable
@@ -310,6 +536,7 @@ export async function POST(req: NextRequest) {
         } else {
           cachedBack3Prize = Number(gasRes.data.prize_back3) || DEFAULT_PRIZES.prize_back3;
         }
+        if (!isAdmin) delete gasRes.data.admin_password;
       }
       return NextResponse.json(gasRes);
     }
@@ -345,6 +572,7 @@ export async function POST(req: NextRequest) {
           );
         }
       }
+      if (gasRes?.success && gasRes.data) gasRes.data = sanitizeStudent(gasRes.data);
       return NextResponse.json(gasRes);
     }
 
@@ -432,6 +660,27 @@ export async function POST(req: NextRequest) {
             console.error("Failed to pay back3 prize for", ticket, err);
           }
         }
+      }
+
+      // Remember the latest draw so students can see results (best-effort persistence)
+      const record: DrawRecord = {
+        drawnAt: new Date().toISOString(),
+        drawResult,
+        winners: winners.map((w) => ({
+          room: w.room,
+          no: w.no,
+          name: w.name,
+          ticketNumber: w.ticketNumber,
+          prizeType: w.prizeType,
+          prizeAmount: w.prizeAmount,
+        })),
+        totalPaid,
+      };
+      lastDrawCache = record;
+      try {
+        await callGas("updateSettings", { updates: { last_draw: JSON.stringify(record) } }, 5000);
+      } catch (err) {
+        console.error("Failed to persist last_draw (non-fatal):", err);
       }
 
       return NextResponse.json({

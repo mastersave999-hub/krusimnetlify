@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LogOut,
   Wallet,
@@ -22,8 +22,14 @@ import {
   ArrowDownLeft,
   ClipboardList,
   Search,
+  Bell,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { clearStudentSession, getStudentSession } from "@/lib/session";
+import { DashboardSkeleton } from "@/components/Skeleton";
+import { ToastStack, type ToastItem } from "@/components/ToastStack";
+import { Leaderboard } from "@/components/Leaderboard";
+import { LastDrawCard } from "@/components/LastDrawCard";
 import { LOTTO_PRICE, POINTS_RATE, QUICK_AMOUNTS, TAX_RATE } from "@/lib/constants";
 import {
   cn,
@@ -80,18 +86,85 @@ export default function DashboardPage() {
   const [ticketInput, setTicketInput] = useState("");
   const [submittingLotto, setSubmittingLotto] = useState(false);
 
+  // Toasts + optional system notifications
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [notifPerm, setNotifPerm] = useState<NotificationPermission | "unsupported">("unsupported");
+  const [rev, setRev] = useState(0);
+  const toastId = useRef(0);
+
+  const pushToast = useCallback((t: Omit<ToastItem, "id">) => {
+    const id = ++toastId.current;
+    setToasts((prev) => [...prev.slice(-2), { ...t, id }]);
+    setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), 6000);
+  }, []);
+
   useEffect(() => {
-    const raw = sessionStorage.getItem("krusim_session");
-    if (!raw) {
+    // Persistent login: session lives in localStorage until the student logs out
+    const saved = getStudentSession();
+    if (!saved) {
       window.location.href = "/";
       return;
     }
-    try {
-      setSession(JSON.parse(raw));
-    } catch {
-      window.location.href = "/";
+    setSession(saved);
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setNotifPerm(Notification.permission);
     }
   }, []);
+
+  const notifyIncoming = useCallback(
+    (txs: Transaction[]) => {
+      if (!session || txs.length === 0) return;
+      const key = `krusim_seen_tx_${session.room}_${session.no}`;
+      const times = txs.map((t) => new Date(t.timestamp).getTime()).filter((n) => !Number.isNaN(n));
+      if (times.length === 0) return;
+      const latest = Math.max(...times);
+      const seenRaw = localStorage.getItem(key);
+      localStorage.setItem(key, String(latest));
+      if (seenRaw === null) return; // first run: don't spam history
+      const seen = Number(seenRaw);
+      const incoming = txs
+        .filter((t) => {
+          const ts = new Date(t.timestamp).getTime();
+          return (
+            ts > seen &&
+            (t.type === "transfer_in" || t.type === "lotto_prize" || t.type === "admin_add")
+          );
+        })
+        .slice(0, 3);
+      for (const t of incoming) {
+        const amt = t.type === "transfer_in" ? t.netReceived || t.amount : t.amount;
+        const title = `${getTransactionLabel(t.type)} +${formatMoney(Number(amt))} บาท`;
+        pushToast({ title, body: t.note || undefined });
+        if (
+          typeof document !== "undefined" &&
+          document.visibilityState === "hidden" &&
+          "Notification" in window &&
+          Notification.permission === "granted" &&
+          "serviceWorker" in navigator
+        ) {
+          navigator.serviceWorker.ready
+            .then((reg) =>
+              reg.showNotification("KruSim Bank", {
+                body: title,
+                icon: "/icons/icon-192.png",
+                tag: `tx-${t.timestamp}`,
+              })
+            )
+            .catch(() => {});
+        }
+      }
+    },
+    [session, pushToast]
+  );
+
+  async function enableNotifications() {
+    if (!("Notification" in window)) return;
+    const perm = await Notification.requestPermission();
+    setNotifPerm(perm);
+    if (perm === "granted") {
+      pushToast({ title: "เปิดการแจ้งเตือนแล้ว", body: "จะแจ้งเมื่อมีเงินเข้าบัญชี", tone: "info" });
+    }
+  }
 
   const fetchAllData = useCallback(
     async (silent = false) => {
@@ -106,6 +179,7 @@ export default function DashboardPage() {
         if (st) setStudent(st);
         setLotteries(myLottos);
         setTransactions(myTxs);
+        notifyIncoming(myTxs);
       } catch (err) {
         console.error(err);
       } finally {
@@ -113,7 +187,7 @@ export default function DashboardPage() {
         setRefreshing(false);
       }
     },
-    [session]
+    [session, notifyIncoming]
   );
 
   // Fetch rooms once
@@ -136,18 +210,25 @@ export default function DashboardPage() {
     fetchAllData(true);
 
     const interval = setInterval(async () => {
-      if (document.visibilityState === "visible" && activeTab === "home") {
-        try {
-          const st = await api.getStudent(session.room, session.no);
-          if (st) setStudent(st);
-        } catch {
-          // ignore background poll error
-        }
+      const visible = document.visibilityState === "visible";
+      const canNotifyInBg =
+        "Notification" in window && Notification.permission === "granted";
+      if (!visible && !canNotifyInBg) return;
+      try {
+        const [st, txs] = await Promise.all([
+          api.getStudent(session.room, session.no),
+          api.getMyTransactions(session.room, session.no),
+        ]);
+        if (st) setStudent(st);
+        setTransactions(txs);
+        notifyIncoming(txs);
+      } catch {
+        // ignore background poll error
       }
-    }, 20000);
+    }, 30000);
 
     return () => clearInterval(interval);
-  }, [session, activeTab, fetchAllData]);
+  }, [session, fetchAllData, notifyIncoming]);
 
   async function lookupRecipient() {
     const no = parseInt(toNo, 10);
@@ -264,11 +345,7 @@ export default function DashboardPage() {
   }, [student?.assignments, scoreFilter, scoreSearch]);
 
   if (loading || !student || !session) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-krusim-black">
-        <Loader2 className="w-8 h-8 animate-spin text-krusim-emerald" />
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
   const parsedTransfer = parseInt(transferAmount, 10) || 0;
@@ -306,6 +383,10 @@ export default function DashboardPage() {
   return (
     <div className="min-h-screen relative overflow-x-hidden pb-24 lg:pb-10">
       <FloatingIcons variant="dashboard" />
+      <ToastStack
+        toasts={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((x) => x.id !== id))}
+      />
 
       {/* Sticky Top Header */}
       <header className="border-b border-krusim-border/70 bg-krusim-black/85 backdrop-blur-xl sticky top-0 z-30">
@@ -333,10 +414,24 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {notifPerm === "default" && (
+              <button
+                type="button"
+                onClick={enableNotifications}
+                aria-label="เปิดการแจ้งเตือนเมื่อมีเงินเข้า"
+                title="เปิดการแจ้งเตือนเมื่อมีเงินเข้า"
+                className="min-h-[40px] min-w-[40px] rounded-xl bg-krusim-card/80 border border-krusim-border/70 text-krusim-gray-light hover:text-krusim-white hover:border-krusim-pink/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-krusim-pink/50 flex items-center justify-center cursor-pointer"
+              >
+                <Bell className="w-4 h-4" />
+              </button>
+            )}
             <PwaInstallPrompt variant="header-button" />
             <button
               type="button"
-              onClick={() => fetchAllData(false)}
+              onClick={() => {
+                setRev((v) => v + 1);
+                fetchAllData(false);
+              }}
               disabled={refreshing}
               aria-label="รีเฟรชข้อมูลล่าสุด"
               title="รีเฟรชข้อมูลล่าสุด"
@@ -348,7 +443,8 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => {
-                sessionStorage.removeItem("krusim_session");
+                if (!window.confirm("ต้องการออกจากระบบใช่ไหม?")) return;
+                clearStudentSession();
                 window.location.href = "/";
               }}
               className="min-h-[40px] flex items-center gap-1.5 text-xs font-medium text-krusim-gray-light hover:text-red-300 px-3 rounded-xl bg-krusim-card/60 border border-krusim-border/60 hover:border-krusim-red/40 hover:bg-krusim-red/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-krusim-red/50 transition-all cursor-pointer"
@@ -571,6 +667,8 @@ export default function DashboardPage() {
                       <p className="text-xs text-krusim-muted mt-0.5">รายการเคลื่อนไหว</p>
                     </button>
                   </div>
+
+                  <Leaderboard room={session.room} myNo={session.no} refreshKey={rev} />
                 </div>
 
                 {/* Right Column: Real-Time All Assignments & Score Columns */}
@@ -1053,6 +1151,7 @@ export default function DashboardPage() {
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
                   {/* Buy Lotto Form */}
                   <div className="lg:col-span-5 space-y-4">
+                    <LastDrawCard refreshKey={rev} />
                     <div className="glass-card rounded-2xl p-5 space-y-4">
                       <div>
                         <h3 className="text-base font-semibold text-krusim-white">ซื้อสลาก</h3>

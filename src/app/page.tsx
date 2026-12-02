@@ -12,6 +12,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { getStudentSession, saveStudentSession } from "@/lib/session";
 import { FloatingIcons } from "@/components/FloatingIcons";
 import { PinInput } from "@/components/PinInput";
 import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
@@ -30,8 +31,7 @@ export default function HomePage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const existing = sessionStorage.getItem("krusim_session");
-    if (existing) {
+    if (getStudentSession()) {
       window.location.href = "/dashboard";
       return;
     }
@@ -84,12 +84,9 @@ export default function HomePage() {
     setSubmitting(true);
     setError("");
     try {
-      const ok = await api.verifyPin(selectedRoom, student.no, pin);
-      if (ok) {
-        sessionStorage.setItem(
-          "krusim_session",
-          JSON.stringify({ room: selectedRoom, no: student.no, name: student.name })
-        );
+      const { data: ok, token } = await api.verifyPin(selectedRoom, student.no, pin);
+      if (ok && token) {
+        saveStudentSession({ room: selectedRoom, no: student.no, name: student.name }, token);
         window.location.href = "/dashboard";
       } else {
         setError("รหัส PIN ไม่ถูกต้อง");
@@ -115,12 +112,9 @@ export default function HomePage() {
     setSubmitting(true);
     setError("");
     try {
-      const ok = await api.setPin(selectedRoom, student.no, pin);
-      if (ok) {
-        sessionStorage.setItem(
-          "krusim_session",
-          JSON.stringify({ room: selectedRoom, no: student.no, name: student.name })
-        );
+      const { data: ok, token } = await api.setPin(selectedRoom, student.no, pin);
+      if (ok && token) {
+        saveStudentSession({ room: selectedRoom, no: student.no, name: student.name }, token);
         window.location.href = "/dashboard";
       } else {
         setError("ไม่สามารถตั้งรหัส PIN ได้ กรุณาลองใหม่");

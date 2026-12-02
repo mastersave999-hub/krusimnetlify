@@ -20,6 +20,7 @@ import {
   Hash,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { getAdminToken } from "@/lib/session";
 import { DEFAULT_PRIZES } from "@/lib/constants";
 import { cn, delay, formatMoney, generateRandomLotto } from "@/lib/utils";
 import type { LottoWinner, Settings } from "@/lib/types";
@@ -146,7 +147,7 @@ export default function AdminLottoPage() {
   }
 
   useEffect(() => {
-    if (sessionStorage.getItem("krusim_admin") !== "true") {
+    if (!getAdminToken()) {
       window.location.href = "/admin";
       return;
     }

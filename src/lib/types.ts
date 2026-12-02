@@ -83,3 +83,10 @@ export interface DrawLottoResponse {
   winners: LottoWinner[];
   totalPaid: number;
 }
+
+export interface LastDraw {
+  drawnAt: string;
+  drawResult: Partial<DrawResult>;
+  winners: LottoWinner[];
+  totalPaid: number;
+}

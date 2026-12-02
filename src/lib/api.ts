@@ -1,4 +1,11 @@
+import {
+  clearAdminToken,
+  clearStudentSession,
+  getAdminToken,
+  getStudentToken,
+} from "./session";
 import type {
+  LastDraw,
   DrawLottoResponse,
   DrawResult,
   LotteryTicket,
@@ -20,11 +27,34 @@ const RETRYABLE_READ_ACTIONS = new Set([
 
 const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 
+function authHeaders(): Record<string, string> {
+  const h: Record<string, string> = { "Content-Type": "application/json" };
+  const st = getStudentToken();
+  const ad = getAdminToken();
+  if (st) h["x-student-token"] = st;
+  if (ad) h["x-admin-token"] = ad;
+  return h;
+}
+
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const ADMIN_ONLY_ACTIONS = new Set([
+  "updateSettings",
+  "adminUpdateMoney",
+  "drawLotto",
+  "getAllPendingLotteries",
+]);
+
 async function callApi<T>(action: string, params: Record<string, unknown> = {}): Promise<T> {
+  return (await callApiFull<T>(action, params)).data;
+}
+
+async function callApiFull<T>(
+  action: string,
+  params: Record<string, unknown> = {}
+): Promise<{ data: T; token?: string }> {
   const maxAttempts = RETRYABLE_READ_ACTIONS.has(action) ? 2 : 1;
   let lastError: Error | null = null;
 
@@ -33,7 +63,7 @@ async function callApi<T>(action: string, params: Record<string, unknown> = {}):
     try {
       res = await fetch("/api/sheet", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
         body: JSON.stringify({ action, ...params }),
         cache: "no-store",
       });
@@ -50,6 +80,8 @@ async function callApi<T>(action: string, params: Record<string, unknown> = {}):
     }
 
     let json: {
+      token?: string;
+      code?: string;
       success?: boolean;
       data?: T;
       error?: string;
@@ -77,6 +109,15 @@ async function callApi<T>(action: string, params: Record<string, unknown> = {}):
         await delay(600);
         continue;
       }
+      if (res.status === 401 && json?.code === "AUTH" && typeof window !== "undefined") {
+        if (ADMIN_ONLY_ACTIONS.has(action)) {
+          clearAdminToken();
+          window.location.href = "/admin";
+        } else {
+          clearStudentSession();
+          window.location.href = "/";
+        }
+      }
       const msg =
         json?.error ||
         (RETRYABLE_STATUSES.has(res.status)
@@ -88,7 +129,7 @@ async function callApi<T>(action: string, params: Record<string, unknown> = {}):
       throw new Error(msg);
     }
 
-    return json.data as T;
+    return { data: json.data as T, token: json.token };
   }
 
   throw lastError ?? new Error("เกิดข้อผิดพลาดในการดึงข้อมูลจากระบบ");
@@ -99,9 +140,11 @@ export const api = {
   getStudents: (room: string) => callApi<Student[]>("getStudents", { room }),
   getStudent: (room: string, no: number) => callApi<Student | null>("getStudent", { room, no }),
   setPin: (room: string, no: number, pin: string) =>
-    callApi<boolean>("setPin", { room, no, pin }),
+    callApiFull<boolean>("setPin", { room, no, pin }),
   verifyPin: (room: string, no: number, pin: string) =>
-    callApi<boolean>("verifyPin", { room, no, pin }),
+    callApiFull<boolean>("verifyPin", { room, no, pin }),
+  adminLogin: (password: string) => callApiFull<boolean>("adminLogin", { password }),
+  getLastDraw: () => callApi<LastDraw | null>("getLastDraw"),
   transfer: (
     fromRoom: string,
     fromNo: number,

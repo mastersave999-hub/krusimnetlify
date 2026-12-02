@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Lock, Shield, ArrowLeft, AlertCircle, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
+import { getAdminToken, saveAdminToken } from "@/lib/session";
 
 export default function AdminLoginPage() {
   const [password, setPassword] = useState("");
@@ -10,7 +11,7 @@ export default function AdminLoginPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (sessionStorage.getItem("krusim_admin") === "true") {
+    if (getAdminToken()) {
       window.location.href = "/admin/dashboard";
     }
   }, []);
@@ -25,9 +26,9 @@ export default function AdminLoginPage() {
     setLoading(true);
     setError("");
     try {
-      const settings = await api.getSettings();
-      if (password === String(settings.admin_password)) {
-        sessionStorage.setItem("krusim_admin", "true");
+      const { data: ok, token } = await api.adminLogin(password);
+      if (ok && token) {
+        saveAdminToken(token);
         window.location.href = "/admin/dashboard";
       } else {
         setError("รหัสผ่านไม่ถูกต้อง");

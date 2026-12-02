@@ -8,6 +8,7 @@ import {
   Plus,
   Minus,
   Loader2,
+  Undo2,
   CheckCircle2,
   AlertCircle,
   Users,
@@ -15,9 +16,22 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { clearAdminToken, getAdminToken } from "@/lib/session";
+import { ListSkeleton } from "@/components/Skeleton";
 import { QUICK_AMOUNTS } from "@/lib/constants";
 import { cn, formatMoney } from "@/lib/utils";
 import type { Student } from "@/lib/types";
+
+interface AdminOp {
+  id: string;
+  ts: string;
+  room: string;
+  nos: number[];
+  amount: number; // signed
+  note: string;
+  undone: boolean;
+}
+const OPS_KEY = "krusim_admin_ops";
 
 export default function AdminDashboardPage() {
   const [rooms, setRooms] = useState<string[]>([]);
@@ -34,9 +48,58 @@ export default function AdminDashboardPage() {
   const [submitting, setSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [ops, setOps] = useState<AdminOp[]>([]);
+  const [undoingId, setUndoingId] = useState<string | null>(null);
+  const [opsOpen, setOpsOpen] = useState(false);
 
   useEffect(() => {
-    if (sessionStorage.getItem("krusim_admin") !== "true") {
+    try {
+      setOps(JSON.parse(localStorage.getItem(OPS_KEY) || "[]"));
+    } catch {
+      setOps([]);
+    }
+  }, []);
+
+  function persistOps(next: AdminOp[]) {
+    const trimmed = next.slice(0, 10);
+    setOps(trimmed);
+    try {
+      localStorage.setItem(OPS_KEY, JSON.stringify(trimmed));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function handleUndo(op: AdminOp) {
+    if (op.undone) return;
+    const label = `${op.amount > 0 ? "เพิ่ม" : "หัก"} ${formatMoney(Math.abs(op.amount))} บาท ให้ ${op.nos.length} คน (ห้อง ${op.room})`;
+    if (!window.confirm(`ย้อนกลับรายการนี้?\n${label}`)) return;
+    setUndoingId(op.id);
+    setErrorMsg("");
+    try {
+      const res = await api.adminUpdateMoney(
+        op.room,
+        op.nos,
+        -op.amount,
+        `ยกเลิกรายการ${op.note ? `: ${op.note}` : ""}`
+      );
+      if (res.success) {
+        persistOps(ops.map((o) => (o.id === op.id ? { ...o, undone: true } : o)));
+        setSuccessMsg(`ย้อนกลับรายการแล้ว (${label})`);
+        if (op.room === selectedRoom) await loadStudents(selectedRoom);
+        setTimeout(() => setSuccessMsg(""), 4000);
+      } else {
+        setErrorMsg("ย้อนกลับไม่สำเร็จ (ยอดเงินอาจไม่พอให้หักคืน)");
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "ย้อนกลับไม่สำเร็จ");
+    } finally {
+      setUndoingId(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!getAdminToken()) {
       window.location.href = "/admin";
       return;
     }
@@ -111,6 +174,18 @@ export default function AdminDashboardPage() {
         noteInput.trim() || undefined
       );
       if (res.success) {
+        persistOps([
+          {
+            id: String(Date.now()),
+            ts: new Date().toISOString(),
+            room: selectedRoom,
+            nos: selectedNos,
+            amount: signedAmount,
+            note: noteInput.trim(),
+            undone: false,
+          },
+          ...ops,
+        ]);
         setSuccessMsg(
           `${isDeduct ? "หักเงิน" : "เพิ่มเงิน"} ${formatMoney(amount)} บาท ให้ ${
             res.updated
@@ -171,7 +246,7 @@ export default function AdminDashboardPage() {
             <button
               type="button"
               onClick={() => {
-                sessionStorage.removeItem("krusim_admin");
+                clearAdminToken();
                 window.location.href = "/admin";
               }}
               className="min-h-[40px] flex items-center gap-1.5 text-xs sm:text-sm text-krusim-gray-light hover:text-red-300 transition-colors px-3 rounded-xl bg-krusim-card/70 border border-krusim-border/60 hover:border-krusim-red/40 hover:bg-krusim-red/10 cursor-pointer"
@@ -255,6 +330,56 @@ export default function AdminDashboardPage() {
             <AlertCircle className="w-5 h-5 flex-shrink-0 text-krusim-red" />
             <span>{errorMsg}</span>
           </div>
+        )}
+
+        {ops.length > 0 && (
+          <section className="glass-card rounded-2xl p-3 sm:p-4" aria-label="รายการล่าสุด">
+            <button
+              type="button"
+              onClick={() => setOpsOpen((v) => !v)}
+              aria-expanded={opsOpen}
+              className="w-full min-h-[40px] flex items-center justify-between gap-2 text-sm font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-krusim-amber/50 rounded-xl"
+            >
+              <span className="flex items-center gap-2">
+                <Undo2 className="w-4 h-4 text-krusim-amber" />
+                รายการล่าสุด / ย้อนกลับ ({ops.length})
+              </span>
+              <span className="text-xs text-krusim-muted">{opsOpen ? "ซ่อน" : "แสดง"}</span>
+            </button>
+            {opsOpen && (
+              <ul className="mt-3 space-y-2">
+                {ops.map((op) => (
+                  <li
+                    key={op.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-krusim-dark/60 px-3 py-2.5 text-sm"
+                  >
+                    <div className="min-w-0">
+                      <p className={cn("font-semibold tabular-nums", op.amount > 0 ? "text-emerald-300" : "text-red-300", op.undone && "line-through opacity-60")}>
+                        {op.amount > 0 ? "+" : "−"}
+                        {formatMoney(Math.abs(op.amount))} • ม.{op.room} • {op.nos.length} คน
+                      </p>
+                      <p className="text-xs text-krusim-muted truncate">
+                        {new Date(op.ts).toLocaleString("th-TH", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" })}
+                        {op.note ? ` • ${op.note}` : ""}
+                      </p>
+                    </div>
+                    {op.undone ? (
+                      <span className="text-xs text-krusim-muted">ย้อนกลับแล้ว</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleUndo(op)}
+                        disabled={undoingId !== null}
+                        className="min-h-[40px] px-3 rounded-xl border border-krusim-border text-xs font-medium hover:border-krusim-amber/50 hover:text-krusim-amber disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-krusim-amber/50"
+                      >
+                        {undoingId === op.id ? "กำลังย้อนกลับ..." : "ย้อนกลับ"}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         )}
 
         {/* Responsive 2-column Workspace on Laptop/PC */}
@@ -417,9 +542,7 @@ export default function AdminDashboardPage() {
             </div>
 
             {loadingStudents ? (
-              <div className="py-12 flex justify-center">
-                <Loader2 className="w-7 h-7 animate-spin text-krusim-amber" />
-              </div>
+              <ListSkeleton rows={6} />
             ) : (
               <>
                 {/* Mobile Card List (< sm) */}
