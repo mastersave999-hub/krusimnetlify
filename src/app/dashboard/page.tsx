@@ -28,7 +28,6 @@ import { api } from "@/lib/api";
 import { clearStudentSession, getStudentSession } from "@/lib/session";
 import { DashboardSkeleton } from "@/components/Skeleton";
 import { ToastStack, type ToastItem } from "@/components/ToastStack";
-import { Leaderboard } from "@/components/Leaderboard";
 import { LastDrawCard } from "@/components/LastDrawCard";
 import { LOTTO_PRICE, POINTS_RATE, QUICK_AMOUNTS, TAX_RATE } from "@/lib/constants";
 import {
@@ -667,8 +666,6 @@ export default function DashboardPage() {
                       <p className="text-xs text-krusim-muted mt-0.5">รายการเคลื่อนไหว</p>
                     </button>
                   </div>
-
-                  <Leaderboard room={session.room} myNo={session.no} refreshKey={rev} />
                 </div>
 
                 {/* Right Column: Real-Time All Assignments & Score Columns */}
