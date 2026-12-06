@@ -18,7 +18,6 @@ body {
   background: radial-gradient(circle at 15% 10%, rgba(236, 72, 153, 0.14), transparent 42%),
     radial-gradient(circle at 85% 90%, rgba(245, 158, 11, 0.08), transparent 40%),
     linear-gradient(145deg, #160810 0%, #26101f 50%, #17091b 100%);
-  background-attachment: fixed;
   color: #fdf2f8;
   font-family: var(--font-noto-thai), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -78,11 +77,16 @@ body {
 }
 
 .glass-card {
-  background: linear-gradient(180deg, rgba(58, 32, 50, 0.9) 0%, rgba(43, 23, 37, 0.92) 100%);
+  background: linear-gradient(180deg, rgba(58, 32, 50, 0.92) 0%, rgba(43, 23, 37, 0.95) 100%);
   border: 1px solid rgba(212, 152, 188, 0.22);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+}
+
+@media (min-width: 1024px) {
+  .glass-card {
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
 }
 
 .card-hover {

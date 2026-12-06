@@ -225,7 +225,7 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="min-h-screen pb-12">
-      <header className="border-b border-krusim-border/70 bg-krusim-black/85 backdrop-blur-xl sticky top-0 z-30">
+      <header className="border-b border-krusim-border/70 bg-krusim-black/95 lg:backdrop-blur-xl sticky top-0 z-30">
         <div className="container-admin flex items-center justify-between gap-3 py-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <h1 className="font-display text-xl sm:text-2xl font-bold gradient-text-amber truncate">
@@ -598,7 +598,11 @@ export default function AdminDashboardPage() {
                               {st.name}
                             </p>
                             <p className="text-xs text-krusim-muted mt-0.5 tabular-nums">
-                              คะแนนรวม {st.scores?.total100 ?? "-"} • แลก {st.redeemedPoints ?? 0}
+                              คะแนนรวม{" "}
+                              {st.scores?.total100 !== undefined && st.scores?.total100 !== ""
+                                ? st.scores.total100
+                                : "-"}{" "}
+                              • แลก {st.redeemedPoints ?? 0}
                             </p>
                           </div>
                         </div>
@@ -689,7 +693,9 @@ export default function AdminDashboardPage() {
                               {formatMoney(st.money)}
                             </td>
                             <td className="py-3 px-3 text-right tabular-nums text-krusim-gray-light">
-                              {st.scores?.total100 ?? "-"}
+                              {st.scores?.total100 !== undefined && st.scores?.total100 !== ""
+                                ? st.scores.total100
+                                : "-"}
                             </td>
                             <td className="py-3 px-3 text-right font-semibold tabular-nums text-krusim-amber">
                               {st.redeemedPoints ?? 0}

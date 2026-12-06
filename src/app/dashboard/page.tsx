@@ -262,7 +262,11 @@ export default function DashboardPage() {
       return;
     }
     const amount = parseInt(transferAmount, 10);
-    if (Number.isNaN(amount) || amount <= 0) return;
+    if (Number.isNaN(amount) || amount < 2) {
+      setErrorMsg("ยอดโอนขั้นต่ำ 2 บาท (หลังหักภาษี 50% เพื่อนจะได้รับอย่างน้อย 1 บาท)");
+      setConfirmTransferOpen(false);
+      return;
+    }
 
     setSubmittingTransfer(true);
     setErrorMsg("");
@@ -450,7 +454,7 @@ export default function DashboardPage() {
       />
 
       {/* Sticky Top Header */}
-      <header className="border-b border-krusim-border/70 bg-krusim-black/85 backdrop-blur-xl sticky top-0 z-30">
+      <header className="border-b border-krusim-border/70 bg-krusim-black/95 lg:backdrop-blur-xl sticky top-0 z-30">
         <div className="container-app flex items-center justify-between gap-3 py-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-krusim-pink/15 border border-krusim-pink/30 flex items-center justify-center shrink-0">
@@ -991,7 +995,13 @@ export default function DashboardPage() {
                     ))}
                   </div>
 
-                  {parsedTransfer > 0 && recipient && !isSelfTransfer && (
+                  {parsedTransfer === 1 && !isSelfTransfer && (
+                    <div className="bg-krusim-amber/10 border border-krusim-amber/30 rounded-xl px-4 py-3 text-xs text-krusim-amber-light animate-fade-in">
+                      ยอดโอนขั้นต่ำ 2 บาท (หลังหักภาษี 50% เพื่อนจะได้รับอย่างน้อย 1 บาท)
+                    </div>
+                  )}
+
+                  {parsedTransfer >= 2 && recipient && !isSelfTransfer && (
                     <div className="bg-krusim-dark/90 rounded-xl p-4 space-y-2.5 border border-krusim-border/80 animate-fade-in text-sm">
                       <div className="flex justify-between">
                         <span className="text-krusim-muted">ยอดโอน</span>
@@ -1020,7 +1030,7 @@ export default function DashboardPage() {
                     disabled={
                       !recipient ||
                       isSelfTransfer ||
-                      parsedTransfer <= 0 ||
+                      parsedTransfer < 2 ||
                       parsedTransfer > student.money
                     }
                     className="w-full min-h-[48px] bg-gradient-to-r from-krusim-emerald to-krusim-emerald-dark text-white font-semibold py-3 rounded-xl shadow-glow-pink hover:brightness-110 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer"
@@ -1222,7 +1232,7 @@ export default function DashboardPage() {
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
                   {/* Buy Lotto Form */}
                   <div className="lg:col-span-5 space-y-4">
-                    <LastDrawCard refreshKey={rev} />
+                    <LastDrawCard refreshKey={rev} room={session.room} />
                     <div className="glass-card rounded-2xl p-5 space-y-4">
                       <div>
                         <h3 className="text-base font-semibold text-krusim-white">ซื้อสลาก</h3>
@@ -1466,7 +1476,7 @@ export default function DashboardPage() {
       {/* Mobile & Tablet Bottom Navigation (hidden on Laptop/PC where sidebar is shown) */}
       <nav
         aria-label="เมนูล่าง"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-krusim-dark/95 backdrop-blur-xl border-t border-krusim-border/80 safe-area-bottom"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-krusim-dark/95 lg:backdrop-blur-xl border-t border-krusim-border/80 safe-area-bottom"
       >
         <div className="max-w-xl mx-auto grid grid-cols-5 px-2 py-1.5">
           {navItems.map(({ tab, icon: Icon, label }) => {

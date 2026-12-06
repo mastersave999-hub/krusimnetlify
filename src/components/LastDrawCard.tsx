@@ -8,19 +8,19 @@ import { formatDateTime, formatMoney } from "@/lib/utils";
 import type { LastDraw } from "@/lib/types";
 import { Skeleton } from "./Skeleton";
 
-export function LastDrawCard({ refreshKey }: { refreshKey?: number }) {
+export function LastDrawCard({ refreshKey, room }: { refreshKey?: number; room?: string }) {
   const [draw, setDraw] = useState<LastDraw | null | undefined>(undefined);
 
   useEffect(() => {
     let alive = true;
     api
-      .getLastDraw()
+      .getLastDraw(room)
       .then((d) => alive && setDraw(d))
       .catch(() => alive && setDraw(null));
     return () => {
       alive = false;
     };
-  }, [refreshKey]);
+  }, [refreshKey, room]);
 
   if (draw === undefined) return <Skeleton className="h-40 rounded-2xl" />;
   if (!draw) return null; // nothing drawn yet — keep UI clean
@@ -40,11 +40,18 @@ export function LastDrawCard({ refreshKey }: { refreshKey?: number }) {
   return (
     <section className="glass-card rounded-2xl p-4 sm:p-5 space-y-3" aria-label="ผลสลากล่าสุด">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-bold flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-krusim-amber" />
-          ผลสลากงวดล่าสุด
-        </h3>
-        <span className="text-[11px] text-krusim-muted">{formatDateTime(draw.drawnAt)}</span>
+        <div className="flex items-center gap-2 min-w-0">
+          <h3 className="text-sm font-bold flex items-center gap-2 truncate">
+            <Sparkles className="w-4 h-4 text-krusim-amber shrink-0" />
+            ผลสลากงวดล่าสุด
+          </h3>
+          {draw.room && (
+            <span className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-krusim-amber/15 border border-krusim-amber/30 text-krusim-amber">
+              {draw.room === "ALL" ? "ทุกห้อง" : `ม.${draw.room}`}
+            </span>
+          )}
+        </div>
+        <span className="text-[11px] text-krusim-muted shrink-0">{formatDateTime(draw.drawnAt)}</span>
       </div>
 
       {r.prize1st && (

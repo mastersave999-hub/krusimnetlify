@@ -1,4 +1,4 @@
-const CACHE_NAME = "krusim-pwa-v1";
+const CACHE_NAME = "krusim-pwa-v2";
 const CORE_ASSETS = [
   "/manifest.webmanifest",
   "/icons/icon-192.png",

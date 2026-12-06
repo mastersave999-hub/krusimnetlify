@@ -85,6 +85,7 @@ export interface LottoWinner {
 }
 
 export interface DrawLottoResponse {
+  room?: string;
   winners: LottoWinner[];
   totalPaid: number;
   totalCards?: number;
@@ -94,6 +95,7 @@ export interface DrawLottoResponse {
 
 export interface LastDraw {
   drawnAt: string;
+  room?: string;
   drawResult: Partial<DrawResult>;
   winners: LottoWinner[];
   totalPaid: number;

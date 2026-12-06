@@ -23,6 +23,7 @@ const RETRYABLE_READ_ACTIONS = new Set([
   "getMyTransactions",
   "getSettings",
   "getAllPendingLotteries",
+  "getLastDraw",
 ]);
 
 const RETRYABLE_STATUSES = new Set([502, 503, 504]);
@@ -144,7 +145,8 @@ export const api = {
   verifyPin: (room: string, no: number, pin: string) =>
     callApiFull<boolean>("verifyPin", { room, no, pin }),
   adminLogin: (password: string) => callApiFull<boolean>("adminLogin", { password }),
-  getLastDraw: () => callApi<LastDraw | null>("getLastDraw"),
+  getLastDraw: (room?: string) =>
+    callApi<LastDraw | null>("getLastDraw", room ? { room } : {}),
   transfer: (
     fromRoom: string,
     fromNo: number,
@@ -182,6 +184,6 @@ export const api = {
       note,
     }),
   getAllPendingLotteries: () => callApi<LotteryTicket[]>("getAllPendingLotteries"),
-  drawLotto: (drawResult: DrawResult) =>
-    callApi<DrawLottoResponse>("drawLotto", { drawResult }),
+  drawLotto: (drawResult: DrawResult, room: string) =>
+    callApi<DrawLottoResponse>("drawLotto", { drawResult, room }),
 };
