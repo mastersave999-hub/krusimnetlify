@@ -35,6 +35,8 @@ export interface LotteryTicket {
   ticketNumber: string;
   status: "pending" | "checked" | string;
   prizeWon: number;
+  prizeType?: string;
+  prizeReward?: string;
 }
 
 export interface Transaction {
@@ -77,11 +79,17 @@ export interface LottoWinner {
   ticketNumber: string;
   prizeType: string;
   prizeAmount: number;
+  prizeReward?: string;
+  cardsCount?: number;
+  realCashAmount?: number;
 }
 
 export interface DrawLottoResponse {
   winners: LottoWinner[];
   totalPaid: number;
+  totalCards?: number;
+  totalRealCash?: number;
+  drawResult?: DrawResult;
 }
 
 export interface LastDraw {
@@ -89,4 +97,7 @@ export interface LastDraw {
   drawResult: Partial<DrawResult>;
   winners: LottoWinner[];
   totalPaid: number;
+  totalCards?: number;
+  totalRealCash?: number;
+  rewardMode?: "cards" | "money";
 }

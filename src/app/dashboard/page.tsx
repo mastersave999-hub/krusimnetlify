@@ -50,6 +50,15 @@ interface SessionData {
   name: string;
 }
 
+function filterOwnTransactions(txs: Transaction[], room: string, no: number): Transaction[] {
+  const me = `${room.trim()}#${no}`;
+  return txs.filter((tx) => {
+    if (tx.type === "transfer_out") return String(tx.fromRoomNo || "").trim() === me;
+    if (tx.type === "transfer_in") return String(tx.toRoomNo || "").trim() === me;
+    return true;
+  });
+}
+
 export default function DashboardPage() {
   const [session, setSession] = useState<SessionData | null>(null);
   const [student, setStudent] = useState<Student | null>(null);
@@ -170,11 +179,12 @@ export default function DashboardPage() {
       if (!session) return;
       if (!silent) setRefreshing(true);
       try {
-        const [st, myLottos, myTxs] = await Promise.all([
+        const [st, myLottos, rawTxs] = await Promise.all([
           api.getStudent(session.room, session.no),
           api.getMyLotteries(session.room, session.no),
           api.getMyTransactions(session.room, session.no),
         ]);
+        const myTxs = filterOwnTransactions(rawTxs, session.room, session.no);
         if (st) setStudent(st);
         setLotteries(myLottos);
         setTransactions(myTxs);
@@ -203,7 +213,7 @@ export default function DashboardPage() {
       .catch(console.error);
   }, [session]);
 
-  // Initial load + lightweight real-time score polling every 20s when on home tab
+  // Initial load + lightweight real-time score polling every 30s
   useEffect(() => {
     if (!session) return;
     fetchAllData(true);
@@ -214,10 +224,11 @@ export default function DashboardPage() {
         "Notification" in window && Notification.permission === "granted";
       if (!visible && !canNotifyInBg) return;
       try {
-        const [st, txs] = await Promise.all([
+        const [st, rawTxs] = await Promise.all([
           api.getStudent(session.room, session.no),
           api.getMyTransactions(session.room, session.no),
         ]);
+        const txs = filterOwnTransactions(rawTxs, session.room, session.no);
         if (st) setStudent(st);
         setTransactions(txs);
         notifyIncoming(txs);
@@ -245,6 +256,11 @@ export default function DashboardPage() {
 
   async function handleTransfer() {
     if (!session || !recipient) return;
+    if (toRoom === session.room && recipient.no === session.no) {
+      setErrorMsg("ไม่สามารถโอนเงินให้ตัวเองได้");
+      setConfirmTransferOpen(false);
+      return;
+    }
     const amount = parseInt(transferAmount, 10);
     if (Number.isNaN(amount) || amount <= 0) return;
 
@@ -312,14 +328,49 @@ export default function DashboardPage() {
       return;
     }
 
+    const prevPendingCleanCount = lotteries.filter(
+      (l) => l.status === "pending" && l.ticketNumber === clean
+    ).length;
+
     setSubmittingLotto(true);
     setErrorMsg("");
     try {
       const res = await api.buyLotto(session.room, session.no, clean);
       if (res.success) {
+        const optimisticTicket: LotteryTicket = {
+          roundDate: new Date().toISOString().slice(0, 8) + "01",
+          room: session.room,
+          no: session.no,
+          name: student?.name || session.name,
+          ticketNumber: clean,
+          status: "pending",
+          prizeWon: 0,
+        };
+        setLotteries((prev) => [optimisticTicket, ...prev]);
         setSuccessMsg(`ซื้อสลากเลข ${clean} สำเร็จ!`);
         setTicketInput("");
-        await fetchAllData(true);
+
+        try {
+          const [st, myLottos, rawTxs] = await Promise.all([
+            api.getStudent(session.room, session.no),
+            api.getMyLotteries(session.room, session.no),
+            api.getMyTransactions(session.room, session.no),
+          ]);
+          const myTxs = filterOwnTransactions(rawTxs, session.room, session.no);
+          if (st) setStudent(st);
+          const fetchedCount = myLottos.filter(
+            (l) => l.status === "pending" && l.ticketNumber === clean
+          ).length;
+          setLotteries(
+            fetchedCount <= prevPendingCleanCount
+              ? [optimisticTicket, ...myLottos]
+              : myLottos
+          );
+          setTransactions(myTxs);
+          notifyIncoming(myTxs);
+        } catch {
+          // keep optimistic ticket visible even if refresh fails
+        }
         setTimeout(() => setSuccessMsg(""), 3000);
       } else {
         setErrorMsg(res.error || "การซื้อสลากล้มเหลว");
@@ -346,6 +397,10 @@ export default function DashboardPage() {
   if (loading || !student || !session) {
     return <DashboardSkeleton />;
   }
+
+  const isSelfTransfer = Boolean(
+    recipient && toRoom === session.room && recipient.no === session.no
+  );
 
   const parsedTransfer = parseInt(transferAmount, 10) || 0;
   const transferTax = Math.ceil(parsedTransfer * TAX_RATE);
@@ -377,6 +432,13 @@ export default function DashboardPage() {
   const switchTab = (tab: TabType) => {
     setActiveTab(tab);
     setErrorMsg("");
+    if (tab === "lotto" && session) {
+      setRev((v) => v + 1);
+      api
+        .getMyLotteries(session.room, session.no)
+        .then((list) => setLotteries(list))
+        .catch(() => {});
+    }
   };
 
   return (
@@ -891,6 +953,13 @@ export default function DashboardPage() {
                     </div>
                   )}
 
+                  {isSelfTransfer && (
+                    <div className="flex items-center gap-2 bg-krusim-red/10 border border-krusim-red/25 rounded-xl px-4 py-2.5 text-xs text-krusim-red">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>ไม่สามารถโอนเงินให้ตัวเองได้</span>
+                    </div>
+                  )}
+
                   <div>
                     <label
                       htmlFor="transfer-amount"
@@ -922,7 +991,7 @@ export default function DashboardPage() {
                     ))}
                   </div>
 
-                  {parsedTransfer > 0 && recipient && (
+                  {parsedTransfer > 0 && recipient && !isSelfTransfer && (
                     <div className="bg-krusim-dark/90 rounded-xl p-4 space-y-2.5 border border-krusim-border/80 animate-fade-in text-sm">
                       <div className="flex justify-between">
                         <span className="text-krusim-muted">ยอดโอน</span>
@@ -948,7 +1017,12 @@ export default function DashboardPage() {
                   <button
                     type="button"
                     onClick={() => setConfirmTransferOpen(true)}
-                    disabled={!recipient || parsedTransfer <= 0 || parsedTransfer > student.money}
+                    disabled={
+                      !recipient ||
+                      isSelfTransfer ||
+                      parsedTransfer <= 0 ||
+                      parsedTransfer > student.money
+                    }
                     className="w-full min-h-[48px] bg-gradient-to-r from-krusim-emerald to-krusim-emerald-dark text-white font-semibold py-3 rounded-xl shadow-glow-pink hover:brightness-110 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer"
                   >
                     โอนเงิน
@@ -1153,8 +1227,34 @@ export default function DashboardPage() {
                       <div>
                         <h3 className="text-base font-semibold text-krusim-white">ซื้อสลาก</h3>
                         <p className="text-xs text-krusim-muted mt-1">
-                          ลุ้นรางวัลที่ 1 (6 หลัก), เลขหน้า 3 ตัว, เลขท้าย 3 ตัว และเลขท้าย 2 ตัว
+                          ตรวจจากเลขที่ออก 6 หลักใบเดียวกัน
                         </p>
+                        <ul className="mt-2 space-y-1 text-xs text-krusim-gray-light bg-krusim-dark/70 rounded-xl p-3 border border-krusim-border/40">
+                          <li>
+                            • 2 ตัวท้าย:{" "}
+                            <span className="text-krusim-amber font-medium">
+                              การ์ดครูซิ้ม 1 ใบ
+                            </span>
+                          </li>
+                          <li>
+                            • 3 ตัวหน้า:{" "}
+                            <span className="text-krusim-amber font-medium">
+                              การ์ดครูซิ้ม 2 ใบ
+                            </span>
+                          </li>
+                          <li>
+                            • 3 ตัวท้าย:{" "}
+                            <span className="text-krusim-amber font-medium">
+                              การ์ดครูซิ้ม 3 ใบ
+                            </span>
+                          </li>
+                          <li>
+                            • 6 ตัวตรง:{" "}
+                            <span className="text-krusim-amber font-medium">
+                              การ์ดครูซิ้ม 5 ใบ + เงินสด(ชีวิตจริง) 1,000 บาท
+                            </span>
+                          </li>
+                        </ul>
                       </div>
                       <div className="flex items-stretch gap-2.5">
                         <input
@@ -1245,9 +1345,18 @@ export default function DashboardPage() {
                                 <p className="text-xs text-krusim-muted">{t.roundDate}</p>
                               </div>
                               <div className="text-right">
-                                {t.prizeWon > 0 ? (
+                                {t.prizeReward ? (
+                                  <div className="space-y-0.5">
+                                    <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-xs font-bold text-emerald-300">
+                                      ถูกรางวัล: {t.prizeReward}
+                                    </span>
+                                    {t.prizeType && (
+                                      <p className="text-[11px] text-krusim-muted">{t.prizeType}</p>
+                                    )}
+                                  </div>
+                                ) : t.prizeWon > 0 ? (
                                   <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-xs font-bold tabular-nums text-emerald-300">
-                                    ถูกรางวัล +{formatMoney(t.prizeWon)}
+                                    ถูกรางวัล +{formatMoney(t.prizeWon)} บาท
                                   </span>
                                 ) : (
                                   <span className="text-xs text-krusim-muted">ไม่ถูกรางวัล</span>

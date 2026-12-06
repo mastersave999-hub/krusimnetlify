@@ -4,6 +4,7 @@ import {
   DEFAULT_PRIZES,
   GOOGLE_SHEET_ID,
   KNOWN_ROOM_GIDS,
+  SYSTEM_LOTTERIES_GID,
 } from "@/lib/constants";
 import {
   ADMIN_TOKEN_TTL_MS,
@@ -14,11 +15,18 @@ import {
   signToken,
   verifyToken,
 } from "@/lib/auth";
+import {
+  deriveDrawNumbers,
+  evaluateTicket,
+  normalizeRoom,
+  normalizeTicketNumber,
+} from "@/lib/lotto";
 import type {
   LotteryTicket,
   LottoWinner,
   Student,
   StudentAssignment,
+  Transaction,
 } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -333,8 +341,113 @@ interface DrawRecord {
   drawResult: { prize1st?: string; front3?: string; back3?: string; back2?: string };
   winners: LottoWinner[];
   totalPaid: number;
+  totalCards?: number;
+  totalRealCash?: number;
+  rewardMode?: "cards" | "money";
 }
-let lastDrawCache: DrawRecord | null = null;
+
+interface SheetLotteryRow extends LotteryTicket {
+  rowIndex: number;
+}
+
+interface CardWinRecord {
+  rowIndex?: number;
+  roundDate: string;
+  room: string;
+  no: number;
+  ticketNumber: string;
+  prizeType: string;
+  prizeReward: string;
+  drawnAt: string;
+}
+
+let lastDrawCache: { data: DrawRecord | null; ts: number } | null = null;
+let lotteriesCsvCache: { data: SheetLotteryRow[]; ts: number } | null = null;
+let recentBoughtTickets: Array<{
+  room: string;
+  no: number;
+  name: string;
+  ticketNumber: string;
+  roundDate: string;
+  ts: number;
+}> = [];
+let cardWinsCache: { data: CardWinRecord[]; ts: number } | null = null;
+
+async function fetchAllLotteries(bypassCache = false): Promise<SheetLotteryRow[]> {
+  if (!bypassCache && lotteriesCsvCache && Date.now() - lotteriesCsvCache.ts < 3000) {
+    return lotteriesCsvCache.data;
+  }
+
+  const csvRes = await fetchWithManualRedirects(
+    `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/export?format=csv&gid=${SYSTEM_LOTTERIES_GID}&t=${Date.now()}`,
+    { timeoutMs: 6000 }
+  );
+  if (!csvRes.ok) {
+    throw new Error(`Failed to fetch System_Lotteries CSV (${csvRes.status})`);
+  }
+
+  const rows = parseCsv(csvRes.text);
+  const dataRows = rows.length > 1 ? rows.slice(1) : [];
+  const parsed: SheetLotteryRow[] = [];
+
+  for (let i = 0; i < dataRows.length; i++) {
+    const r = dataRows[i];
+    const roundDate = (r[0] || "").trim();
+    const room = normalizeRoom(r[1]);
+    const no = parseInt((r[2] || "").trim(), 10);
+    const name = (r[3] || "").trim();
+    const ticketNumber = normalizeTicketNumber(r[4]);
+    const status = (r[5] || "pending").trim().toLowerCase();
+    const prizeWon = parseFloat(String(r[6] || "0").replace(/,/g, "")) || 0;
+
+    if (!room || Number.isNaN(no) || !ticketNumber) continue;
+
+    parsed.push({
+      rowIndex: i,
+      roundDate,
+      room,
+      no,
+      name,
+      ticketNumber,
+      status,
+      prizeWon,
+    });
+  }
+
+  lotteriesCsvCache = { data: parsed, ts: Date.now() };
+  return parsed;
+}
+
+async function fetchCardWins(bypassCache = false): Promise<CardWinRecord[]> {
+  if (!bypassCache && cardWinsCache && Date.now() - cardWinsCache.ts < 30_000) {
+    return cardWinsCache.data;
+  }
+  try {
+    const res = await callGas("getSettings", {}, 5000);
+    if (res?.success && res.data) {
+      const rawLastDraw = res.data.last_draw;
+      if (typeof rawLastDraw === "string" && rawLastDraw.trim().startsWith("{")) {
+        try {
+          lastDrawCache = {
+            data: JSON.parse(rawLastDraw) as DrawRecord,
+            ts: Date.now(),
+          };
+        } catch {
+          // ignore malformed JSON
+        }
+      }
+      const rawWins = res.data.lotto_card_wins;
+      if (typeof rawWins === "string" && rawWins.trim().startsWith("[")) {
+        const parsed = JSON.parse(rawWins) as CardWinRecord[];
+        cardWinsCache = { data: Array.isArray(parsed) ? parsed : [], ts: Date.now() };
+        return cardWinsCache.data;
+      }
+    }
+  } catch (err) {
+    console.error("fetchCardWins failed (non-fatal):", err);
+  }
+  return cardWinsCache?.data ?? [];
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -489,16 +602,23 @@ export async function POST(req: NextRequest) {
 
     // ---- getLastDraw: latest lotto result visible to everyone ----
     if (action === "getLastDraw") {
-      if (lastDrawCache) return NextResponse.json({ success: true, data: lastDrawCache });
+      if (lastDrawCache && Date.now() - lastDrawCache.ts < 30_000) {
+        return NextResponse.json({ success: true, data: lastDrawCache.data });
+      }
       try {
         const res = await callGas("getSettings", {});
         const raw = res?.data?.last_draw;
         if (typeof raw === "string" && raw.trim().startsWith("{")) {
-          lastDrawCache = JSON.parse(raw) as DrawRecord;
-          return NextResponse.json({ success: true, data: lastDrawCache });
+          const parsed = JSON.parse(raw) as DrawRecord;
+          lastDrawCache = { data: parsed, ts: Date.now() };
+          return NextResponse.json({ success: true, data: parsed });
         }
+        lastDrawCache = { data: null, ts: Date.now() };
       } catch (err) {
         console.error("getLastDraw failed:", err);
+        if (lastDrawCache) {
+          return NextResponse.json({ success: true, data: lastDrawCache.data });
+        }
       }
       return NextResponse.json({ success: true, data: null });
     }
@@ -576,116 +696,331 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(gasRes);
     }
 
-    // Handle drawLotto: support both front3 AND back3 without breaking existing Apps Script
+    // Handle buyLotto: normalize 6-digit ticket and keep recent buffer so UI shows immediately
+    if (action === "buyLotto") {
+      const ticketNumber = normalizeTicketNumber(params.ticketNumber);
+      if (ticketNumber.length !== 6) {
+        return NextResponse.json(
+          { success: false, error: "กรุณากรอกเลขสลาก 6 หลัก" },
+          { status: 400 }
+        );
+      }
+
+      const gasRes = await callGas("buyLotto", { ...params, ticketNumber });
+      if (gasRes?.success && gasRes?.data?.success !== false) {
+        lotteriesCsvCache = null;
+        const now = Date.now();
+        recentBoughtTickets = recentBoughtTickets.filter((b) => now - b.ts < 15_000);
+        recentBoughtTickets.push({
+          room: String(params.room || "").trim(),
+          no: Number(params.no),
+          name: "",
+          ticketNumber,
+          roundDate: new Date().toISOString().slice(0, 8) + "01",
+          ts: now,
+        });
+      }
+      return NextResponse.json(gasRes);
+    }
+
+    // Handle getMyLotteries: read System_Lotteries via CSV so Date-coerced rooms (6/2, 6/5...) & leading-zero tickets match reliably
+    if (action === "getMyLotteries") {
+      const room = String(params.room || "").trim();
+      const no = Number(params.no);
+
+      let allRows: SheetLotteryRow[] | null = null;
+      let cardWins: CardWinRecord[] = [];
+      try {
+        const [rowsRes, winsRes] = await Promise.all([
+          fetchAllLotteries(false),
+          fetchCardWins(false),
+        ]);
+        allRows = rowsRes;
+        cardWins = winsRes;
+      } catch (err) {
+        console.error("CSV fetchAllLotteries failed, checking cache/GAS fallback:", err);
+        if (lotteriesCsvCache) {
+          allRows = lotteriesCsvCache.data;
+          cardWins = cardWinsCache?.data ?? [];
+        }
+      }
+
+      if (!allRows) {
+        const gasRes = await callGas("getMyLotteries", params);
+        if (gasRes?.success && Array.isArray(gasRes.data)) {
+          gasRes.data = gasRes.data.map((t: Record<string, unknown>) => ({
+            ...t,
+            room: normalizeRoom(t.room),
+            ticketNumber: normalizeTicketNumber(t.ticketNumber ?? t.ticket_number),
+            no: Number(t.no),
+            prizeWon: Number(t.prizeWon ?? t.prize_won ?? 0) || 0,
+          }));
+        }
+        return NextResponse.json(gasRes);
+      }
+
+      const myRows = allRows.filter((r) => r.room === room && r.no === no);
+
+      const now = Date.now();
+      recentBoughtTickets = recentBoughtTickets.filter((b) => now - b.ts < 15_000);
+      const myRecent = recentBoughtTickets.filter((b) => b.room === room && b.no === no);
+      if (myRecent.length > 0) {
+        const csvPendingCounts = new Map<string, number>();
+        for (const r of myRows) {
+          if (r.status === "pending") {
+            csvPendingCounts.set(r.ticketNumber, (csvPendingCounts.get(r.ticketNumber) || 0) + 1);
+          }
+        }
+        const recentCounts = new Map<string, number>();
+        for (const b of myRecent) {
+          const seenRecent = (recentCounts.get(b.ticketNumber) || 0) + 1;
+          recentCounts.set(b.ticketNumber, seenRecent);
+          const inCsv = csvPendingCounts.get(b.ticketNumber) || 0;
+          if (seenRecent > inCsv) {
+            myRows.push({
+              rowIndex: -1,
+              roundDate: b.roundDate,
+              room: b.room,
+              no: b.no,
+              name: b.name,
+              ticketNumber: b.ticketNumber,
+              status: "pending",
+              prizeWon: 0,
+            });
+          }
+        }
+      }
+
+      const result: LotteryTicket[] = myRows.map((r) => {
+        const { rowIndex, ...ticket } = r;
+        if (ticket.status !== "pending") {
+          const exactMatch =
+            rowIndex >= 0
+              ? cardWins.find(
+                  (w) =>
+                    w.rowIndex === rowIndex &&
+                    w.room === ticket.room &&
+                    Number(w.no) === Number(ticket.no) &&
+                    w.ticketNumber === ticket.ticketNumber
+                )
+              : undefined;
+          const fallbackMatch =
+            exactMatch ??
+            cardWins.find(
+              (w) =>
+                w.roundDate === ticket.roundDate &&
+                w.room === ticket.room &&
+                Number(w.no) === Number(ticket.no) &&
+                w.ticketNumber === ticket.ticketNumber
+            );
+          if (fallbackMatch) {
+            return {
+              ...ticket,
+              prizeType: fallbackMatch.prizeType,
+              prizeReward: fallbackMatch.prizeReward,
+            };
+          }
+        }
+        return ticket;
+      });
+
+      result.reverse();
+      return NextResponse.json({ success: true, data: result });
+    }
+
+    // Handle getAllPendingLotteries: read fresh CSV so admin count matches all rooms (including 6/2, 6/5...)
+    if (action === "getAllPendingLotteries") {
+      try {
+        const allRows = await fetchAllLotteries(true);
+        const pending: LotteryTicket[] = allRows
+          .filter((r) => r.status === "pending")
+          .map((r) => {
+            const { rowIndex: _rowIndex, ...ticket } = r;
+            void _rowIndex;
+            return ticket;
+          });
+        return NextResponse.json({ success: true, data: pending });
+      } catch (err) {
+        console.error("getAllPendingLotteries CSV failed, falling back to GAS:", err);
+        const gasRes = await callGas("getAllPendingLotteries", params);
+        if (gasRes?.success && Array.isArray(gasRes.data)) {
+          gasRes.data = gasRes.data.map((t: Record<string, unknown>) => ({
+            ...t,
+            room: normalizeRoom(t.room),
+            ticketNumber: normalizeTicketNumber(t.ticketNumber ?? t.ticket_number),
+            no: Number(t.no),
+            prizeWon: Number(t.prizeWon ?? t.prize_won ?? 0) || 0,
+          }));
+        }
+        return NextResponse.json(gasRes);
+      }
+    }
+
+    // Handle getMyTransactions: filter transfer_out/transfer_in to the student's actual side
+    if (action === "getMyTransactions") {
+      const gasRes = await callGas("getMyTransactions", params);
+      if (gasRes?.success && Array.isArray(gasRes.data)) {
+        const me = `${String(params.room || "").trim()}#${Number(params.no)}`;
+        gasRes.data = gasRes.data.filter((tx: Transaction) => {
+          if (tx.type === "transfer_out") return String(tx.fromRoomNo || "").trim() === me;
+          if (tx.type === "transfer_in") return String(tx.toRoomNo || "").trim() === me;
+          return true;
+        });
+      }
+      return NextResponse.json(gasRes);
+    }
+
+    // Handle drawLotto: single 6-digit winning number checks all 4 criteria & awards KruSim cards (no web money)
     if (action === "drawLotto") {
-      const drawResult = (params.drawResult || {}) as {
+      const drawInput = (params.drawResult || {}) as {
         prize1st?: string;
         front3?: string;
         back3?: string;
         back2?: string;
       };
+      const winning6 = normalizeTicketNumber(drawInput.prize1st);
+      if (winning6.length !== 6) {
+        return NextResponse.json(
+          { success: false, error: "กรุณาระบุเลขรางวัล 6 หลักให้ถูกต้อง" },
+          { status: 400 }
+        );
+      }
 
-      let pendingTickets: LotteryTicket[] = [];
-      let prizeBack3 = cachedBack3Prize;
+      const derived = deriveDrawNumbers(winning6);
 
-      if (drawResult.back3) {
+      // Always fetch fresh pending tickets (never cached)
+      let pendingTickets: Array<LotteryTicket & { rowIndex?: number }> | null = null;
+      for (let attempt = 1; attempt <= 2; attempt++) {
         try {
-          const [pendingRes, settingsRes] = await Promise.all([
-            callGas("getAllPendingLotteries", {}),
-            callGas("getSettings", {}),
-          ]);
+          const allRows = await fetchAllLotteries(true);
+          pendingTickets = allRows.filter((r) => r.status === "pending");
+          break;
+        } catch (err) {
+          console.error(`drawLotto CSV fetch attempt ${attempt} failed:`, err);
+          if (attempt < 2) await new Promise((r) => setTimeout(r, 400));
+        }
+      }
+
+      if (!pendingTickets) {
+        try {
+          const pendingRes = await callGas("getAllPendingLotteries", {});
           if (pendingRes?.success && Array.isArray(pendingRes.data)) {
-            pendingTickets = pendingRes.data;
-          }
-          if (settingsRes?.success && settingsRes.data?.prize_back3) {
-            prizeBack3 = Number(settingsRes.data.prize_back3) || cachedBack3Prize;
+            pendingTickets = pendingRes.data
+              .map((t: Record<string, unknown>) => ({
+                roundDate: String(t.roundDate ?? t.round_date ?? ""),
+                room: normalizeRoom(t.room),
+                no: Number(t.no),
+                name: String(t.name ?? ""),
+                ticketNumber: normalizeTicketNumber(t.ticketNumber ?? t.ticket_number),
+                status: String(t.status ?? "pending").trim().toLowerCase(),
+                prizeWon: Number(t.prizeWon ?? t.prize_won ?? 0) || 0,
+              }))
+              .filter(
+                (t: LotteryTicket) =>
+                  t.status === "pending" && t.ticketNumber.length === 6
+              );
           }
         } catch (err) {
-          console.error("Failed to pre-fetch pending lotteries for back3 check:", err);
+          console.error("drawLotto fallback getAllPendingLotteries failed:", err);
         }
       }
 
-      const gasRes = await callGas("drawLotto", params);
-      if (!gasRes?.success) {
-        return NextResponse.json(gasRes);
-      }
-
-      const data = gasRes.data || { winners: [], totalPaid: 0 };
-      const winners: LottoWinner[] = Array.isArray(data.winners) ? [...data.winners] : [];
-      let totalPaid = Number(data.totalPaid || 0);
-
-      const gasAlreadyHandledBack3 =
-        Boolean(data.back3Handled) ||
-        winners.some((w) => String(w.prizeType || "").includes("เลขท้าย 3 ตัว"));
-
-      if (drawResult.back3 && !gasAlreadyHandledBack3 && pendingTickets.length > 0) {
-        const back3Winners = pendingTickets.filter(
-          (t) =>
-            t.status === "pending" &&
-            String(t.ticketNumber || "").slice(-3) === drawResult.back3
+      if (!pendingTickets) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "ไม่สามารถดึงรายการสลากรอตรวจได้ กรุณาลองใหม่อีกครั้ง",
+          },
+          { status: 502 }
         );
-
-        for (const ticket of back3Winners) {
-          try {
-            await callGas("adminUpdateMoney", {
-              room: ticket.room,
-              studentNos: [ticket.no],
-              amount: prizeBack3,
-              note: `ถูกรางวัล: เลขท้าย 3 ตัว เลข ${ticket.ticketNumber}`,
-            });
-
-            totalPaid += prizeBack3;
-            const existing = winners.find(
-              (w) =>
-                w.room === ticket.room &&
-                Number(w.no) === Number(ticket.no) &&
-                w.ticketNumber === ticket.ticketNumber
-            );
-            if (existing) {
-              existing.prizeType = existing.prizeType
-                ? `${existing.prizeType}, เลขท้าย 3 ตัว`
-                : "เลขท้าย 3 ตัว";
-              existing.prizeAmount = Number(existing.prizeAmount || 0) + prizeBack3;
-            } else {
-              winners.push({
-                room: ticket.room,
-                no: ticket.no,
-                name: ticket.name,
-                ticketNumber: ticket.ticketNumber,
-                prizeType: "เลขท้าย 3 ตัว",
-                prizeAmount: prizeBack3,
-              });
-            }
-          } catch (err) {
-            console.error("Failed to pay back3 prize for", ticket, err);
-          }
-        }
       }
 
-      // Remember the latest draw so students can see results (best-effort persistence)
+      const drawnAt = new Date().toISOString();
+      const winners: LottoWinner[] = [];
+      const newWinRecords: CardWinRecord[] = [];
+      let totalCards = 0;
+      let totalRealCash = 0;
+
+      for (const ticket of pendingTickets) {
+        const prize = evaluateTicket(ticket.ticketNumber, winning6);
+        if (!prize) continue;
+
+        totalCards += prize.cardsCount;
+        totalRealCash += prize.realCashAmount;
+
+        winners.push({
+          room: ticket.room,
+          no: ticket.no,
+          name: ticket.name,
+          ticketNumber: ticket.ticketNumber,
+          prizeType: prize.prizeType,
+          prizeAmount: 0,
+          prizeReward: prize.prizeReward,
+          cardsCount: prize.cardsCount,
+          realCashAmount: prize.realCashAmount,
+        });
+
+        newWinRecords.push({
+          rowIndex: ticket.rowIndex,
+          roundDate: ticket.roundDate,
+          room: ticket.room,
+          no: ticket.no,
+          ticketNumber: ticket.ticketNumber,
+          prizeType: prize.prizeType,
+          prizeReward: prize.prizeReward,
+          drawnAt,
+        });
+      }
+
+      // Mark all pending tickets as checked in Google Sheet WITHOUT transferring web money
+      const gasRes = await callGas("drawLotto", {
+        drawResult: { prize1st: "------", front3: "---", back3: "---", back2: "--" },
+      });
+      if (!gasRes?.success) {
+        return NextResponse.json(gasRes, { status: 502 });
+      }
+
+      lotteriesCsvCache = null;
+      recentBoughtTickets = [];
+
       const record: DrawRecord = {
-        drawnAt: new Date().toISOString(),
-        drawResult,
-        winners: winners.map((w) => ({
-          room: w.room,
-          no: w.no,
-          name: w.name,
-          ticketNumber: w.ticketNumber,
-          prizeType: w.prizeType,
-          prizeAmount: w.prizeAmount,
-        })),
-        totalPaid,
+        drawnAt,
+        drawResult: derived,
+        winners,
+        totalPaid: 0,
+        totalCards,
+        totalRealCash,
+        rewardMode: "cards",
       };
-      lastDrawCache = record;
+      lastDrawCache = { data: record, ts: Date.now() };
+
       try {
-        await callGas("updateSettings", { updates: { last_draw: JSON.stringify(record) } }, 5000);
+        const existingWins = await fetchCardWins(true);
+        const mergedWins = [...newWinRecords, ...existingWins].slice(0, 150);
+        cardWinsCache = { data: mergedWins, ts: Date.now() };
+        await callGas(
+          "updateSettings",
+          {
+            updates: {
+              last_draw: JSON.stringify(record),
+              lotto_card_wins: JSON.stringify(mergedWins),
+            },
+          },
+          6000
+        );
       } catch (err) {
-        console.error("Failed to persist last_draw (non-fatal):", err);
+        console.error("Failed to persist last_draw / lotto_card_wins (non-fatal):", err);
       }
 
       return NextResponse.json({
         success: true,
-        data: { winners, totalPaid },
+        data: {
+          winners,
+          totalPaid: 0,
+          totalCards,
+          totalRealCash,
+          drawResult: derived,
+        },
       });
     }
 
