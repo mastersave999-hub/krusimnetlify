@@ -3,7 +3,7 @@ import type { DrawResult } from "./types";
 export const LOTTO_PRIZE_RULES = {
   prize1st: {
     label: "6 ตัวตรง",
-    reward: "การ์ดครูซิ้ม 5 ใบ + เงินสด(ชีวิตจริง) 1,000 บาท",
+    reward: "การ์ดครูซิ้ม 5 ใบ + เงินสด 1,000 บาท",
     cards: 5,
     realCash: 1000,
   },
@@ -124,7 +124,7 @@ export function formatCardRewardSummary(
   realCashAmount: number
 ): string {
   if (cardsCount > 0 && realCashAmount > 0) {
-    return `การ์ดครูซิ้ม ${cardsCount} ใบ + เงินสด(ชีวิตจริง) ${realCashAmount.toLocaleString("th-TH")} บาท`;
+    return `การ์ดครูซิ้ม ${cardsCount} ใบ + เงินสด ${realCashAmount.toLocaleString("th-TH")} บาท`;
   }
   if (cardsCount > 0) {
     return `การ์ดครูซิ้ม ${cardsCount} ใบ`;

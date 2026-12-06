@@ -1261,7 +1261,7 @@ export default function DashboardPage() {
                           <li>
                             • 6 ตัวตรง:{" "}
                             <span className="text-krusim-amber font-medium">
-                              การ์ดครูซิ้ม 5 ใบ + เงินสด(ชีวิตจริง) 1,000 บาท
+                              การ์ดครูซิ้ม 5 ใบ + เงินสด 1,000 บาท
                             </span>
                           </li>
                         </ul>
