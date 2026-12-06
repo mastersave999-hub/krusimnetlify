@@ -749,14 +749,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(gasRes);
     }
 
-    // ---- getLastDraw: latest lotto result (per-room when room provided) ----
+    // ---- getLastDraw: latest lotto result (per-room when room provided; ignore legacy pre-room draws) ----
     if (action === "getLastDraw") {
       const rawRoom = String(params.room || "").trim();
       const reqRoom = rawRoom === "ALL" ? "ALL" : normalizeRoom(rawRoom);
       const bundle = await fetchSystemSettings(false);
+      const last = bundle.lastDraw;
+      const lastRoomRaw = String(last?.room || "").trim();
+      const lastRoom = lastRoomRaw === "ALL" ? "ALL" : normalizeRoom(lastRoomRaw);
 
       if (!reqRoom || reqRoom === "ALL") {
-        return NextResponse.json({ success: true, data: bundle.lastDraw });
+        return NextResponse.json({
+          success: true,
+          data: last && lastRoom ? last : null,
+        });
       }
       if (bundle.lastDrawsByRoom[reqRoom]) {
         return NextResponse.json({
@@ -764,10 +770,7 @@ export async function POST(req: NextRequest) {
           data: bundle.lastDrawsByRoom[reqRoom],
         });
       }
-      const last = bundle.lastDraw;
-      const lastRoomRaw = String(last?.room || "").trim();
-      const lastRoom = lastRoomRaw === "ALL" ? "ALL" : normalizeRoom(lastRoomRaw);
-      if (last && (!lastRoom || lastRoom === reqRoom || lastRoom === "ALL")) {
+      if (last && lastRoom && (lastRoom === reqRoom || lastRoom === "ALL")) {
         return NextResponse.json({ success: true, data: last });
       }
       return NextResponse.json({ success: true, data: null });
