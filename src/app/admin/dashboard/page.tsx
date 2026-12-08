@@ -46,6 +46,9 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<{ done: number; total: number } | null>(
+    null
+  );
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [ops, setOps] = useState<AdminOp[]>([]);
@@ -70,6 +73,53 @@ export default function AdminDashboardPage() {
     }
   }
 
+  async function runBatchedMoneyUpdate(
+    room: string,
+    nos: number[],
+    signedAmount: number,
+    note?: string,
+    trackProgress = false
+  ): Promise<{ updated: number; processedNos: number[]; error?: string }> {
+    const BATCH_SIZE = 5;
+    const uniqueNos = Array.from(new Set(nos));
+    let totalUpdated = 0;
+    const processedNos: number[] = [];
+
+    if (trackProgress) {
+      setUpdateProgress({ done: 0, total: uniqueNos.length });
+    }
+
+    try {
+      for (let i = 0; i < uniqueNos.length; i += BATCH_SIZE) {
+        const chunk = uniqueNos.slice(i, i + BATCH_SIZE);
+        const res = await api.adminUpdateMoney(room, chunk, signedAmount, note);
+        if (!res?.success) {
+          return {
+            updated: totalUpdated,
+            processedNos,
+            error: "อัปเดตยอดเงินไม่สำเร็จ",
+          };
+        }
+        totalUpdated += Number(res.updated ?? chunk.length) || 0;
+        processedNos.push(...chunk);
+        if (trackProgress) {
+          setUpdateProgress({ done: processedNos.length, total: uniqueNos.length });
+        }
+      }
+      return { updated: totalUpdated, processedNos };
+    } catch (err) {
+      return {
+        updated: totalUpdated,
+        processedNos,
+        error: err instanceof Error ? err.message : "เกิดข้อผิดพลาด",
+      };
+    } finally {
+      if (trackProgress) {
+        setUpdateProgress(null);
+      }
+    }
+  }
+
   async function handleUndo(op: AdminOp) {
     if (op.undone) return;
     const label = `${op.amount > 0 ? "เพิ่ม" : "หัก"} ${formatMoney(Math.abs(op.amount))} บาท ให้ ${op.nos.length} คน (ห้อง ${op.room})`;
@@ -77,22 +127,23 @@ export default function AdminDashboardPage() {
     setUndoingId(op.id);
     setErrorMsg("");
     try {
-      const res = await api.adminUpdateMoney(
+      const res = await runBatchedMoneyUpdate(
         op.room,
         op.nos,
         -op.amount,
         `ยกเลิกรายการ${op.note ? `: ${op.note}` : ""}`
       );
-      if (res.success) {
+      if (!res.error && res.updated > 0) {
         persistOps(ops.map((o) => (o.id === op.id ? { ...o, undone: true } : o)));
         setSuccessMsg(`ย้อนกลับรายการแล้ว (${label})`);
         if (op.room === selectedRoom) await loadStudents(selectedRoom);
         setTimeout(() => setSuccessMsg(""), 4000);
       } else {
-        setErrorMsg("ย้อนกลับไม่สำเร็จ (ยอดเงินอาจไม่พอให้หักคืน)");
+        if (res.processedNos.length > 0 && op.room === selectedRoom) {
+          await loadStudents(selectedRoom);
+        }
+        setErrorMsg(res.error || "ย้อนกลับไม่สำเร็จ (ยอดเงินอาจไม่พอให้หักคืน)");
       }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "ย้อนกลับไม่สำเร็จ");
     } finally {
       setUndoingId(null);
     }
@@ -167,41 +218,46 @@ export default function AdminDashboardPage() {
     setSuccessMsg("");
     try {
       const signedAmount = isDeduct ? -amount : amount;
-      const res = await api.adminUpdateMoney(
+      const res = await runBatchedMoneyUpdate(
         selectedRoom,
         selectedNos,
         signedAmount,
-        noteInput.trim() || undefined
+        noteInput.trim() || undefined,
+        true
       );
-      if (res.success) {
+      if (res.processedNos.length > 0 && res.updated > 0) {
         persistOps([
           {
             id: String(Date.now()),
             ts: new Date().toISOString(),
             room: selectedRoom,
-            nos: selectedNos,
+            nos: res.processedNos,
             amount: signedAmount,
             note: noteInput.trim(),
             undone: false,
           },
           ...ops,
         ]);
-        setSuccessMsg(
-          `${isDeduct ? "หักเงิน" : "เพิ่มเงิน"} ${formatMoney(amount)} บาท ให้ ${
-            res.updated
-          } คน สำเร็จ!`
-        );
-        setAmountInput("");
-        setNoteInput("");
-        setSelectedNos([]);
-        setQuickNosInput("");
+        if (res.error) {
+          setErrorMsg(
+            `อัปเดตสำเร็จบางส่วน (${res.updated} คน) แต่เกิดข้อผิดพลาด: ${res.error}`
+          );
+        } else {
+          setSuccessMsg(
+            `${isDeduct ? "หักเงิน" : "เพิ่มเงิน"} ${formatMoney(amount)} บาท ให้ ${
+              res.updated
+            } คน สำเร็จ!`
+          );
+          setAmountInput("");
+          setNoteInput("");
+          setSelectedNos([]);
+          setQuickNosInput("");
+          setTimeout(() => setSuccessMsg(""), 4000);
+        }
         await loadStudents(selectedRoom);
-        setTimeout(() => setSuccessMsg(""), 4000);
       } else {
-        setErrorMsg("อัปเดตยอดเงินไม่สำเร็จ");
+        setErrorMsg(res.error || "อัปเดตยอดเงินไม่สำเร็จ");
       }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
     } finally {
       setSubmitting(false);
     }
@@ -507,7 +563,14 @@ export default function AdminDashboardPage() {
                 )}
               >
                 {submitting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span className="flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {updateProgress && updateProgress.total > 5 && (
+                      <span>
+                        กำลังอัปเดต {updateProgress.done}/{updateProgress.total} คน...
+                      </span>
+                    )}
+                  </span>
                 ) : (
                   <>
                     {isDeduct ? <Minus className="w-4 h-4" /> : <Plus className="w-4 h-4" />}

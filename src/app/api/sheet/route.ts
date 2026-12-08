@@ -1327,6 +1327,30 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (action === "adminUpdateMoney") {
+      const room = normalizeRoom(params.room);
+      const rawNos: unknown[] = Array.isArray(params.studentNos) ? params.studentNos : [];
+      const studentNos = Array.from(
+        new Set(rawNos.map((n) => Number(n)).filter((n: number) => Number.isInteger(n) && n > 0))
+      );
+      const amount = Number(params.amount);
+
+      if (!room || studentNos.length === 0 || !Number.isFinite(amount) || amount === 0) {
+        return NextResponse.json(
+          { success: false, error: "ข้อมูลสำหรับอัปเดตยอดเงินไม่ถูกต้อง" },
+          { status: 400 }
+        );
+      }
+
+      const gasRes = await callGas("adminUpdateMoney", {
+        ...params,
+        room,
+        studentNos,
+        amount,
+      });
+      return NextResponse.json(gasRes);
+    }
+
     // All other actions pass straight through to Apps Script unchanged
     const gasRes = await callGas(action, params);
     return NextResponse.json(gasRes);
