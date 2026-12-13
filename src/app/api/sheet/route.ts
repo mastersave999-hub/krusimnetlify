@@ -38,11 +38,24 @@ const SHEET_HTML_TIMEOUT_MS = 3500;
 const ROOMS_CACHE_TTL_MS = 60_000;
 
 let cachedBack3Prize = DEFAULT_PRIZES.prize_back3;
-let dynamicGidCache: Record<string, string> = { ...KNOWN_ROOM_GIDS };
+let dynamicGidCache: Record<string, string> | null = null;
+let dynamicGidSheetId = "";
+let dynamicGidFetchTs = 0;
 let roomsCache: { data: string[]; ts: number } | null = null;
 
 function getGasUrl(): string {
-  return process.env.GOOGLE_SCRIPT_URL || DEFAULT_GAS_URL;
+  return process.env.GOOGLE_SCRIPT_URL?.trim() || DEFAULT_GAS_URL;
+}
+
+function getSheetId(): string {
+  const raw = (process.env.GOOGLE_SHEET_ID || "").trim();
+  if (!raw) return GOOGLE_SHEET_ID;
+  const match = raw.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  return match ? match[1] : raw;
+}
+
+function isDefaultSheet(): boolean {
+  return getSheetId() === GOOGLE_SHEET_ID;
 }
 
 async function fetchWithManualRedirects(
@@ -166,27 +179,87 @@ function parseCsv(csvText: string): string[][] {
     .map(parseCsvLine);
 }
 
-async function resolveRoomGid(room: string): Promise<string | null> {
-  if (dynamicGidCache[room]) {
-    return dynamicGidCache[room];
+function ensureGidCache(sheetId: string): Record<string, string> {
+  if (dynamicGidCache && dynamicGidSheetId === sheetId) {
+    return dynamicGidCache;
+  }
+  dynamicGidSheetId = sheetId;
+  dynamicGidFetchTs = 0;
+  dynamicGidCache = sheetId === GOOGLE_SHEET_ID ? { ...KNOWN_ROOM_GIDS } : {};
+  return dynamicGidCache;
+}
+
+function findTabGidInMap(cache: Record<string, string>, tabName: string): string | null {
+  if (cache[tabName]) return cache[tabName];
+  const targetNorm = normalizeRoom(tabName)
+    .replace(/[\/\\]/g, "-")
+    .replace(/\s+/g, "")
+    .toLowerCase();
+  for (const [key, gid] of Object.entries(cache)) {
+    const keyNorm = normalizeRoom(key)
+      .replace(/[\/\\]/g, "-")
+      .replace(/\s+/g, "")
+      .toLowerCase();
+    if (keyNorm === targetNorm) return gid;
+  }
+  return null;
+}
+
+async function refreshTabGids(sheetId: string): Promise<Record<string, string>> {
+  const cache = ensureGidCache(sheetId);
+  if (Date.now() - dynamicGidFetchTs < 60_000 && Object.keys(cache).length > 0) {
+    return cache;
   }
   try {
     const htmlRes = await fetchWithManualRedirects(
-      `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/htmlview`,
+      `https://docs.google.com/spreadsheets/d/${sheetId}/htmlview`,
       { timeoutMs: SHEET_HTML_TIMEOUT_MS }
     );
-    if (!htmlRes.ok) return null;
+    if (!htmlRes.ok) return cache;
     const html = htmlRes.text;
     const regex = /name:\s*"([^"]+)"[^}]+id:\s*"(\d+)"/g;
     let match: RegExpExecArray | null;
     while ((match = regex.exec(html)) !== null) {
       const sheetName = match[1].replace(/\\\//g, "/");
-      dynamicGidCache[sheetName] = match[2];
+      cache[sheetName] = match[2];
     }
-    return dynamicGidCache[room] || null;
+    dynamicGidFetchTs = Date.now();
   } catch {
-    return null;
+    /* ignore */
   }
+  return cache;
+}
+
+async function resolveTabGid(tabName: string): Promise<string | null> {
+  const sheetId = getSheetId();
+  const cache = ensureGidCache(sheetId);
+  const direct = findTabGidInMap(cache, tabName);
+  if (direct) return direct;
+
+  const refreshed = await refreshTabGids(sheetId);
+  return findTabGidInMap(refreshed, tabName);
+}
+
+async function resolveRoomGid(room: string): Promise<string | null> {
+  return resolveTabGid(room);
+}
+
+async function getLotteriesGid(): Promise<string | null> {
+  const envGid = (process.env.SYSTEM_LOTTERIES_GID || "").trim();
+  if (envGid) return envGid;
+  if (isDefaultSheet()) return SYSTEM_LOTTERIES_GID;
+  return resolveTabGid("System_Lotteries");
+}
+
+function getFallbackRooms(): string[] {
+  if (roomsCache?.data && roomsCache.data.length > 0) {
+    return roomsCache.data;
+  }
+  const sheetId = getSheetId();
+  const cache = ensureGidCache(sheetId);
+  const discovered = Object.keys(cache).filter((name) => !name.startsWith("System_"));
+  if (discovered.length > 0) return discovered;
+  return isDefaultSheet() ? Object.keys(KNOWN_ROOM_GIDS) : [];
 }
 
 const SUMMARY_HEADERS = new Set([
@@ -219,7 +292,7 @@ async function fetchLiveRoomRows(room: string): Promise<{
     if (!gid) return null;
 
     const csvRes = await fetchWithManualRedirects(
-      `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/export?format=csv&gid=${gid}&t=${Date.now()}`,
+      `https://docs.google.com/spreadsheets/d/${getSheetId()}/export?format=csv&gid=${gid}&t=${Date.now()}`,
       { timeoutMs: SHEET_CSV_TIMEOUT_MS }
     );
     if (!csvRes.ok) return null;
@@ -406,8 +479,14 @@ async function fetchAllLotteries(bypassCache = false): Promise<SheetLotteryRow[]
     return lotteriesCsvCache.data;
   }
 
+  const sheetId = getSheetId();
+  const lotteriesGid = await getLotteriesGid();
+  if (!lotteriesGid) {
+    throw new Error("ไม่พบแท็บ System_Lotteries ใน Google Sheets");
+  }
+
   const csvRes = await fetchWithManualRedirects(
-    `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/export?format=csv&gid=${SYSTEM_LOTTERIES_GID}&t=${Date.now()}`,
+    `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${lotteriesGid}&t=${Date.now()}`,
     { timeoutMs: 6000 }
   );
   if (!csvRes.ok) {
@@ -787,15 +866,21 @@ export async function POST(req: NextRequest) {
           roomsCache = { data: gasRes.data, ts: Date.now() };
           return NextResponse.json(gasRes);
         }
+        const fallback = getFallbackRooms();
         return NextResponse.json({
           success: true,
-          data: roomsCache?.data ?? Object.keys(KNOWN_ROOM_GIDS),
+          data: fallback,
         });
       } catch (err) {
         console.error("getRooms failed, using fallback rooms:", err);
+        let fallback = getFallbackRooms();
+        if (fallback.length === 0) {
+          await refreshTabGids(getSheetId());
+          fallback = getFallbackRooms();
+        }
         return NextResponse.json({
           success: true,
-          data: roomsCache?.data ?? Object.keys(KNOWN_ROOM_GIDS),
+          data: fallback,
         });
       }
     }
@@ -1233,7 +1318,7 @@ export async function POST(req: NextRequest) {
       };
       if (targetRoom === "ALL") {
         const roomsToUpdate = new Set<string>([
-          ...Object.keys(KNOWN_ROOM_GIDS),
+          ...getFallbackRooms(),
           ...Object.keys(nextDrawsByRoom),
           ...targetTickets.map((t) => t.room),
         ]);
