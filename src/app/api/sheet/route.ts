@@ -5,6 +5,8 @@ import {
   GOOGLE_SHEET_ID,
   KNOWN_ROOM_GIDS,
   SYSTEM_LOTTERIES_GID,
+  SYSTEM_SETTINGS_GID,
+  SYSTEM_TRANSACTIONS_GID,
 } from "@/lib/constants";
 import {
   ADMIN_TOKEN_TTL_MS,
@@ -252,6 +254,20 @@ async function getLotteriesGid(): Promise<string | null> {
   return resolveTabGid("System_Lotteries");
 }
 
+async function getTransactionsGid(): Promise<string | null> {
+  const envGid = (process.env.SYSTEM_TRANSACTIONS_GID || "").trim();
+  if (envGid) return envGid;
+  if (isDefaultSheet()) return SYSTEM_TRANSACTIONS_GID;
+  return resolveTabGid("System_Transactions");
+}
+
+async function getSettingsGid(): Promise<string | null> {
+  const envGid = (process.env.SYSTEM_SETTINGS_GID || "").trim();
+  if (envGid) return envGid;
+  if (isDefaultSheet()) return SYSTEM_SETTINGS_GID;
+  return resolveTabGid("System_Settings");
+}
+
 function getFallbackRooms(): string[] {
   if (roomsCache?.data && roomsCache.data.length > 0) {
     return roomsCache.data;
@@ -278,35 +294,115 @@ const liveSheetCache = new Map<
   string,
   { data: { headers: string[]; rows: string[][] }; ts: number }
 >();
+const liveSheetInFlight = new Map<
+  string,
+  Promise<{ headers: string[]; rows: string[][] } | null>
+>();
 
-async function fetchLiveRoomRows(room: string): Promise<{
+async function fetchLiveRoomRows(
+  room: string,
+  bypassCache = false
+): Promise<{
   headers: string[];
   rows: string[][];
 } | null> {
-  const cached = liveSheetCache.get(room);
-  if (cached && Date.now() - cached.ts < 5000) {
+  const cacheKey = `${getSheetId()}:${room}`;
+  const cached = liveSheetCache.get(cacheKey);
+  if (!bypassCache && cached && Date.now() - cached.ts < 5000) {
     return cached.data;
   }
 
-  try {
-    const gid = await resolveRoomGid(room);
-    if (!gid) return null;
-
-    const csvRes = await fetchWithManualRedirects(
-      `https://docs.google.com/spreadsheets/d/${getSheetId()}/export?format=csv&gid=${gid}&t=${Date.now()}`,
-      { timeoutMs: SHEET_CSV_TIMEOUT_MS }
-    );
-    if (!csvRes.ok) return null;
-
-    const rows = parseCsv(csvRes.text);
-    if (rows.length < 2) return null;
-
-    const data = { headers: rows[0], rows: rows.slice(1) };
-    liveSheetCache.set(room, { data, ts: Date.now() });
-    return data;
-  } catch {
-    return cached?.data ?? null;
+  if (!bypassCache) {
+    const inFlight = liveSheetInFlight.get(cacheKey);
+    if (inFlight) return inFlight;
   }
+
+  const promise = (async () => {
+    try {
+      const gid = await resolveRoomGid(room);
+      if (!gid) return null;
+
+      const csvRes = await fetchWithManualRedirects(
+        `https://docs.google.com/spreadsheets/d/${getSheetId()}/export?format=csv&gid=${gid}&t=${Date.now()}`,
+        { timeoutMs: SHEET_CSV_TIMEOUT_MS }
+      );
+      if (!csvRes.ok) return null;
+
+      const rows = parseCsv(csvRes.text);
+      if (rows.length < 2) return null;
+
+      const data = { headers: rows[0], rows: rows.slice(1) };
+      liveSheetCache.set(cacheKey, { data, ts: Date.now() });
+      return data;
+    } catch {
+      return cached?.data ?? null;
+    } finally {
+      liveSheetInFlight.delete(cacheKey);
+    }
+  })();
+
+  if (!bypassCache) {
+    liveSheetInFlight.set(cacheKey, promise);
+  }
+  return promise;
+}
+
+function invalidateRoomCache(room: string) {
+  if (!room) return;
+  const norm = normalizeRoom(room);
+  liveSheetCache.delete(`${getSheetId()}:${room}`);
+  liveSheetCache.delete(`${getSheetId()}:${norm}`);
+}
+
+function parseCsvNumber(raw: unknown): number {
+  const cleaned = String(raw ?? "").replace(/,/g, "").trim();
+  if (!cleaned) return 0;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function isRawPinEmpty(raw: unknown): boolean {
+  if (raw === null || raw === undefined) return true;
+  const s = String(raw).trim();
+  return s === "" || s === "null" || s === "undefined";
+}
+
+function buildStudentFromCsvRow(
+  headers: string[],
+  row: string[],
+  includeAssignments: boolean
+): Student | null {
+  const noIdx = headers.findIndex((h) => h.toLowerCase().includes("no"));
+  const colNo = noIdx >= 0 ? noIdx : 1;
+  const parsedNo = parseInt((row[colNo] || "").trim(), 10);
+  if (Number.isNaN(parsedNo)) return null;
+
+  const baseStudent: Student = {
+    money: parseCsvNumber(row[0]),
+    no: parsedNo,
+    name: (row[2] || "").trim(),
+    scores: {
+      midCollect30: row[3] ?? "",
+      midExam20: row[4] ?? "",
+      midTotal50: row[5] ?? "",
+      finalCollect30: row[6] ?? "",
+      finalExam20: row[7] ?? "",
+      finalTotal50: row[8] ?? "",
+      total100: row[9] ?? "",
+      grade: row[10] ?? "",
+    },
+    pin: isRawPinEmpty(row[11]) ? "" : "1",
+    redeemedPoints: parseCsvNumber(row[12]),
+  };
+
+  const enriched = extractStudentAssignments(headers, row, baseStudent);
+  if (!includeAssignments) {
+    const { assignments: _assignments, lastUpdated: _lastUpdated, ...summary } = enriched;
+    void _assignments;
+    void _lastUpdated;
+    return summary;
+  }
+  return enriched;
 }
 
 function extractStudentAssignments(
@@ -391,9 +487,9 @@ let secretCache: { value: string; ts: number } | null = null;
 
 async function getSecretMaterial(): Promise<string> {
   if (secretCache && Date.now() - secretCache.ts < 5 * 60 * 1000) return secretCache.value;
-  const res = await callGas("getSettings", {});
-  const pw = res?.data?.admin_password;
-  if (!res?.success || pw === undefined || pw === null) {
+  const settings = await fetchSettingsRaw(false);
+  const pw = settings?.admin_password;
+  if (pw === undefined || pw === null || String(pw).trim() === "") {
     throw new Error("ไม่สามารถตรวจสอบสิทธิ์ได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง");
   }
   const value = `${String(pw)}|${getGasUrl()}`;
@@ -465,7 +561,12 @@ const EMPTY_SETTINGS_BUNDLE: SystemSettingsBundle = {
 };
 
 let systemSettingsCache: { data: SystemSettingsBundle; ts: number } | null = null;
+let settingsRawCache: { data: Record<string, unknown>; ts: number } | null = null;
+let settingsRawInFlight: Promise<Record<string, unknown> | null> | null = null;
 let lotteriesCsvCache: { data: SheetLotteryRow[]; ts: number } | null = null;
+let lotteriesCsvInFlight: Promise<SheetLotteryRow[]> | null = null;
+let transactionsCsvCache: { data: Transaction[]; ts: number } | null = null;
+let transactionsCsvInFlight: Promise<Transaction[] | null> | null = null;
 let recentBoughtTickets: Array<{
   room: string;
   no: number;
@@ -476,54 +577,187 @@ let recentBoughtTickets: Array<{
 }> = [];
 
 async function fetchAllLotteries(bypassCache = false): Promise<SheetLotteryRow[]> {
-  if (!bypassCache && lotteriesCsvCache && Date.now() - lotteriesCsvCache.ts < 3000) {
+  if (!bypassCache && lotteriesCsvCache && Date.now() - lotteriesCsvCache.ts < 4000) {
     return lotteriesCsvCache.data;
   }
-
-  const sheetId = getSheetId();
-  const lotteriesGid = await getLotteriesGid();
-  if (!lotteriesGid) {
-    throw new Error("ไม่พบแท็บ System_Lotteries ใน Google Sheets");
+  if (!bypassCache && lotteriesCsvInFlight) {
+    return lotteriesCsvInFlight;
   }
 
-  const csvRes = await fetchWithManualRedirects(
-    `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${lotteriesGid}&t=${Date.now()}`,
-    { timeoutMs: 6000 }
-  );
-  if (!csvRes.ok) {
-    throw new Error(`Failed to fetch System_Lotteries CSV (${csvRes.status})`);
+  const promise = (async () => {
+    try {
+      const sheetId = getSheetId();
+      const lotteriesGid = await getLotteriesGid();
+      if (!lotteriesGid) {
+        throw new Error("ไม่พบแท็บ System_Lotteries ใน Google Sheets");
+      }
+
+      const csvRes = await fetchWithManualRedirects(
+        `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${lotteriesGid}&t=${Date.now()}`,
+        { timeoutMs: 6000 }
+      );
+      if (!csvRes.ok) {
+        throw new Error(`Failed to fetch System_Lotteries CSV (${csvRes.status})`);
+      }
+
+      const rows = parseCsv(csvRes.text);
+      const dataRows = rows.length > 1 ? rows.slice(1) : [];
+      const parsed: SheetLotteryRow[] = [];
+
+      for (let i = 0; i < dataRows.length; i++) {
+        const r = dataRows[i];
+        const roundDate = (r[0] || "").trim();
+        const room = normalizeRoom(r[1]);
+        const no = parseInt((r[2] || "").trim(), 10);
+        const name = (r[3] || "").trim();
+        const ticketNumber = normalizeTicketNumber(r[4]);
+        const status = (r[5] || "pending").trim().toLowerCase();
+        const prizeWon = parseFloat(String(r[6] || "0").replace(/,/g, "")) || 0;
+
+        if (!room || Number.isNaN(no) || !ticketNumber) continue;
+
+        parsed.push({
+          rowIndex: i,
+          roundDate,
+          room,
+          no,
+          name,
+          ticketNumber,
+          status,
+          prizeWon,
+        });
+      }
+
+      lotteriesCsvCache = { data: parsed, ts: Date.now() };
+      return parsed;
+    } finally {
+      if (!bypassCache) lotteriesCsvInFlight = null;
+    }
+  })();
+
+  if (!bypassCache) lotteriesCsvInFlight = promise;
+  return promise;
+}
+
+async function fetchAllTransactions(bypassCache = false): Promise<Transaction[] | null> {
+  if (!bypassCache && transactionsCsvCache && Date.now() - transactionsCsvCache.ts < 4000) {
+    return transactionsCsvCache.data;
+  }
+  if (!bypassCache && transactionsCsvInFlight) {
+    return transactionsCsvInFlight;
   }
 
-  const rows = parseCsv(csvRes.text);
-  const dataRows = rows.length > 1 ? rows.slice(1) : [];
-  const parsed: SheetLotteryRow[] = [];
+  const promise = (async () => {
+    try {
+      const sheetId = getSheetId();
+      const txGid = await getTransactionsGid();
+      if (!txGid) return null;
 
-  for (let i = 0; i < dataRows.length; i++) {
-    const r = dataRows[i];
-    const roundDate = (r[0] || "").trim();
-    const room = normalizeRoom(r[1]);
-    const no = parseInt((r[2] || "").trim(), 10);
-    const name = (r[3] || "").trim();
-    const ticketNumber = normalizeTicketNumber(r[4]);
-    const status = (r[5] || "pending").trim().toLowerCase();
-    const prizeWon = parseFloat(String(r[6] || "0").replace(/,/g, "")) || 0;
+      const csvRes = await fetchWithManualRedirects(
+        `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${txGid}&t=${Date.now()}`,
+        { timeoutMs: 6000 }
+      );
+      if (!csvRes.ok) return null;
 
-    if (!room || Number.isNaN(no) || !ticketNumber) continue;
+      const rows = parseCsv(csvRes.text);
+      const dataRows = rows.length > 1 ? rows.slice(1) : [];
+      const parsed: Transaction[] = [];
 
-    parsed.push({
-      rowIndex: i,
-      roundDate,
-      room,
-      no,
-      name,
-      ticketNumber,
-      status,
-      prizeWon,
+      for (let i = 0; i < dataRows.length; i++) {
+        const r = dataRows[i];
+        const timestamp = (r[0] || "").trim();
+        const type = (r[1] || "").trim();
+        if (!timestamp || !type) continue;
+        parsed.push({
+          timestamp,
+          type,
+          fromRoomNo: (r[2] || "").trim(),
+          toRoomNo: (r[3] || "").trim(),
+          amount: parseCsvNumber(r[4]),
+          netReceived: parseCsvNumber(r[5]),
+          note: r[6] ?? "",
+        });
+      }
+
+      transactionsCsvCache = { data: parsed, ts: Date.now() };
+      return parsed;
+    } catch {
+      return transactionsCsvCache?.data ?? null;
+    } finally {
+      if (!bypassCache) transactionsCsvInFlight = null;
+    }
+  })();
+
+  if (!bypassCache) transactionsCsvInFlight = promise;
+  return promise;
+}
+
+async function fetchSettingsRaw(bypassCache = false): Promise<Record<string, unknown> | null> {
+  if (!bypassCache && settingsRawCache && Date.now() - settingsRawCache.ts < 30_000) {
+    return settingsRawCache.data;
+  }
+  if (!bypassCache && settingsRawInFlight) {
+    return settingsRawInFlight;
+  }
+
+  const promise = (async () => {
+    try {
+      const sheetId = getSheetId();
+      const settingsGid = await getSettingsGid();
+      if (settingsGid) {
+        const csvRes = await fetchWithManualRedirects(
+          `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${settingsGid}&t=${Date.now()}`,
+          { timeoutMs: SHEET_CSV_TIMEOUT_MS }
+        );
+        if (csvRes.ok) {
+          const rows = parseCsv(csvRes.text);
+          const dataRows = rows.length > 1 ? rows.slice(1) : [];
+          const out: Record<string, unknown> = {};
+          for (const r of dataRows) {
+            const key = (r[0] || "").trim();
+            if (!key) continue;
+            out[key] = r[1] ?? "";
+          }
+          if (Object.keys(out).length > 0) {
+            if (out.admin_password !== undefined && out.admin_password !== null) {
+              secretCache = {
+                value: `${String(out.admin_password)}|${getGasUrl()}`,
+                ts: Date.now(),
+              };
+            }
+            settingsRawCache = { data: out, ts: Date.now() };
+            return out;
+          }
+        }
+      }
+    } catch (err) {
+      console.error("fetchSettingsRaw CSV failed, falling back to GAS:", err);
+    }
+
+    try {
+      const res = await callGas("getSettings", {}, 5500);
+      if (res?.success && res.data && typeof res.data === "object") {
+        const d = res.data as Record<string, unknown>;
+        if (d.admin_password !== undefined && d.admin_password !== null) {
+          secretCache = { value: `${String(d.admin_password)}|${getGasUrl()}`, ts: Date.now() };
+        }
+        settingsRawCache = { data: d, ts: Date.now() };
+        return d;
+      }
+    } catch (err) {
+      console.error("fetchSettingsRaw GAS fallback failed:", err);
+    } finally {
+      if (!bypassCache) settingsRawInFlight = null;
+    }
+    return settingsRawCache?.data ?? null;
+  })();
+
+  if (!bypassCache) {
+    settingsRawInFlight = promise.finally(() => {
+      settingsRawInFlight = null;
     });
   }
-
-  lotteriesCsvCache = { data: parsed, ts: Date.now() };
-  return parsed;
+  return promise;
 }
 
 function safeJsonParse<T>(raw: unknown, fallback: T): T {
@@ -542,13 +776,8 @@ async function fetchSystemSettings(bypassCache = false): Promise<SystemSettingsB
     return systemSettingsCache.data;
   }
   try {
-    const res = await callGas("getSettings", {}, 5500);
-    if (res?.success && res.data) {
-      const d = res.data as Record<string, unknown>;
-      if (d.admin_password !== undefined && d.admin_password !== null) {
-        secretCache = { value: `${String(d.admin_password)}|${getGasUrl()}`, ts: Date.now() };
-      }
-
+    const d = await fetchSettingsRaw(bypassCache);
+    if (d) {
       const lastDraw = safeJsonParse<DrawRecord | null>(d.last_draw, null);
       const rawByRoom = safeJsonParse<Record<string, DrawRecord>>(d.last_draws_by_room, {});
       const lastDrawsByRoom =
@@ -617,10 +846,10 @@ export async function POST(req: NextRequest) {
           { status: 429 }
         );
       }
-      const settingsRes = await callGas("getSettings", {});
-      const real = settingsRes?.data?.admin_password;
+      const settingsData = await fetchSettingsRaw(true);
+      const real = settingsData?.admin_password;
       const given = String(params.password ?? "");
-      if (!settingsRes?.success || real === undefined || real === null) {
+      if (!settingsData || real === undefined || real === null) {
         return NextResponse.json(
           { success: false, error: "ไม่สามารถตรวจสอบรหัสผ่านได้ในขณะนี้" },
           { status: 502 }
@@ -701,12 +930,31 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
+
+      const gasRes = await callGas("transfer", params, 15_000);
+      if (gasRes?.success && gasRes?.data?.success !== false) {
+        invalidateRoomCache(fromRoom);
+        invalidateRoomCache(toRoom);
+        transactionsCsvCache = null;
+      }
+      return NextResponse.json(gasRes);
     }
 
-    // ---- verifyPin: rate limit + issue persistent student token ----
+    if (action === "redeemPoints") {
+      const room = String(params.room || "").trim();
+      const gasRes = await callGas("redeemPoints", params, 15_000);
+      if (gasRes?.success && gasRes?.data?.success !== false) {
+        invalidateRoomCache(room);
+        transactionsCsvCache = null;
+      }
+      return NextResponse.json(gasRes);
+    }
+
+    // ---- verifyPin: rate limit + CSV-first verify + issue persistent student token ----
     if (action === "verifyPin") {
       const room = String(params.room || "");
       const no = Number(params.no);
+      const givenPin = String(params.pin ?? "").trim();
       const keyStudent = `pin:${room}:${no}`;
       const keyIp = `pinip:${ip}`;
       const locked = Math.max(checkLock(keyStudent), checkLock(keyIp));
@@ -716,36 +964,71 @@ export async function POST(req: NextRequest) {
           { status: 429 }
         );
       }
-      const gasRes = await callGas("verifyPin", params);
-      if (gasRes?.success && gasRes.data === true) {
+
+      let verified: boolean | null = null;
+      if (room && !Number.isNaN(no)) {
+        const liveSheet = await fetchLiveRoomRows(room, false);
+        if (liveSheet) {
+          const noIdx = liveSheet.headers.findIndex((h) => h.toLowerCase().includes("no"));
+          const colNo = noIdx >= 0 ? noIdx : 1;
+          const matchedRow = liveSheet.rows.find((r) => parseInt(r[colNo], 10) === no);
+          if (matchedRow) {
+            const rawPin = matchedRow[11];
+            verified = !isRawPinEmpty(rawPin) && String(rawPin).trim() === givenPin;
+          }
+        }
+      }
+
+      if (verified === null) {
+        const gasRes = await callGas("verifyPin", params, 10_000);
+        if (!gasRes?.success) {
+          return NextResponse.json(gasRes);
+        }
+        verified = gasRes.data === true;
+      }
+
+      if (verified) {
         clearFailures(keyStudent);
         const material = await getSecretMaterial();
         const token = signToken(
           { t: "student", room, no, exp: Date.now() + STUDENT_TOKEN_TTL_MS },
           material
         );
-        return NextResponse.json({ ...gasRes, token });
+        return NextResponse.json({ success: true, data: true, token });
       }
-      if (gasRes?.success) {
-        registerFailure(keyStudent, 5, 5 * 60 * 1000);
-        registerFailure(keyIp, 30, 5 * 60 * 1000);
-      }
-      return NextResponse.json(gasRes);
+      registerFailure(keyStudent, 5, 5 * 60 * 1000);
+      registerFailure(keyIp, 30, 5 * 60 * 1000);
+      return NextResponse.json({ success: true, data: false });
     }
 
     // ---- setPin: only allowed when no PIN exists yet ----
     if (action === "setPin") {
       const room = String(params.room || "");
       const no = Number(params.no);
-      const existing = await callGas("getStudent", { room, no });
-      if (existing?.success && existing.data?.pin) {
+      let hasExistingPin = false;
+      const liveSheet = room ? await fetchLiveRoomRows(room, true) : null;
+      if (liveSheet) {
+        const noIdx = liveSheet.headers.findIndex((h) => h.toLowerCase().includes("no"));
+        const colNo = noIdx >= 0 ? noIdx : 1;
+        const matchedRow = liveSheet.rows.find((r) => parseInt(r[colNo], 10) === no);
+        if (matchedRow && !isRawPinEmpty(matchedRow[11])) {
+          hasExistingPin = true;
+        }
+      } else {
+        const existing = await callGas("getStudent", { room, no });
+        if (existing?.success && existing.data?.pin) {
+          hasExistingPin = true;
+        }
+      }
+      if (hasExistingPin) {
         return NextResponse.json({
           success: false,
           error: "บัญชีนี้ตั้งรหัส PIN แล้ว หากลืมรหัสกรุณาแจ้งครูเพื่อรีเซ็ต",
         });
       }
-      const gasRes = await callGas("setPin", params);
+      const gasRes = await callGas("setPin", params, 15_000);
       if (gasRes?.success && gasRes.data === true) {
+        invalidateRoomCache(room);
         const material = await getSecretMaterial();
         const token = signToken(
           { t: "student", room, no, exp: Date.now() + STUDENT_TOKEN_TTL_MS },
@@ -756,72 +1039,42 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(gasRes);
     }
 
-    // ---- getStudents: hide PINs & merge live CSV 100/GRADE scores ----
+    // ---- getStudents: CSV-first (0 GAS lock wait) with GAS fallback ----
     if (action === "getStudents") {
       const room = String(params.room || "").trim();
-      const [gasRes, liveSheet] = await Promise.all([
-        callGas("getStudents", params),
-        room ? fetchLiveRoomRows(room) : Promise.resolve(null),
-      ]);
-
-      if (gasRes?.success && Array.isArray(gasRes.data)) {
-        const rowByNo = new Map<number, string[]>();
-        let totalIdx = -1;
-        let gradeIdx = -1;
-
+      if (room) {
+        const liveSheet = await fetchLiveRoomRows(room, false);
         if (liveSheet) {
-          const noIdx = liveSheet.headers.findIndex((h) => h.toLowerCase().includes("no"));
-          const colNo = noIdx >= 0 ? noIdx : 1;
-          const nameIdx = liveSheet.headers.findIndex((h) => h.includes("ชื่อ"));
-          const startIdx = nameIdx >= 0 ? nameIdx + 1 : 3;
-
-          totalIdx = liveSheet.headers.findIndex(
-            (h, idx) => idx >= startIdx && h.trim().toLowerCase() === "100"
-          );
-          gradeIdx = liveSheet.headers.findIndex(
-            (h, idx) => idx >= startIdx && h.trim().toLowerCase() === "grade"
-          );
-
-          for (const r of liveSheet.rows) {
-            const parsedNo = parseInt(r[colNo], 10);
-            if (!Number.isNaN(parsedNo)) {
-              rowByNo.set(parsedNo, r);
-            }
+          const students: Student[] = [];
+          for (const row of liveSheet.rows) {
+            const st = buildStudentFromCsvRow(liveSheet.headers, row, false);
+            if (st) students.push(st);
+          }
+          if (students.length > 0) {
+            return NextResponse.json({ success: true, data: students });
           }
         }
+      }
 
+      const gasRes = await callGas("getStudents", params);
+      if (gasRes?.success && Array.isArray(gasRes.data)) {
         gasRes.data = gasRes.data.map((rawStudent: Record<string, unknown>) => {
           const baseScores =
             rawStudent.scores && typeof rawStudent.scores === "object"
               ? (rawStudent.scores as Record<string, unknown>)
               : {};
-          const row = rowByNo.get(Number(rawStudent.no));
-          const liveTotal =
-            totalIdx >= 0 && row && row[totalIdx] !== undefined ? row[totalIdx].trim() : undefined;
-          const liveGrade =
-            gradeIdx >= 0 && row && row[gradeIdx] !== undefined ? row[gradeIdx].trim() : undefined;
-          const baseTotal = baseScores.total100;
-          const baseGrade = baseScores.grade;
-
-          const total100 =
-            liveTotal !== undefined && liveTotal !== ""
-              ? liveTotal
-              : baseTotal !== undefined && baseTotal !== ""
-                ? baseTotal
-                : "-";
-          const grade =
-            liveGrade !== undefined && liveGrade !== ""
-              ? liveGrade
-              : baseGrade !== undefined && baseGrade !== ""
-                ? baseGrade
-                : "-";
-
           return sanitizeStudent({
             ...rawStudent,
             scores: {
               ...baseScores,
-              total100,
-              grade,
+              total100:
+                baseScores.total100 !== undefined && baseScores.total100 !== ""
+                  ? baseScores.total100
+                  : "-",
+              grade:
+                baseScores.grade !== undefined && baseScores.grade !== ""
+                  ? baseScores.grade
+                  : "-",
             },
           });
         });
@@ -856,10 +1109,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, data: null });
     }
 
-    // Handle getRooms: cache for 60s and fall back to known rooms if GAS is slow/unavailable
+    // Handle getRooms: fast /htmlview tab discovery (0 GAS lock wait) with 60s cache and GAS fallback
     if (action === "getRooms") {
       if (roomsCache && Date.now() - roomsCache.ts < ROOMS_CACHE_TTL_MS) {
         return NextResponse.json({ success: true, data: roomsCache.data });
+      }
+      try {
+        const tabs = await refreshTabGids(getSheetId());
+        const discovered = Object.keys(tabs).filter((name) => !name.startsWith("System_"));
+        if (discovered.length > 0) {
+          roomsCache = { data: discovered, ts: Date.now() };
+          return NextResponse.json({ success: true, data: discovered });
+        }
+      } catch {
+        /* fallback to GAS */
       }
       try {
         const gasRes = await callGas("getRooms", params, 6500);
@@ -867,27 +1130,26 @@ export async function POST(req: NextRequest) {
           roomsCache = { data: gasRes.data, ts: Date.now() };
           return NextResponse.json(gasRes);
         }
-        const fallback = getFallbackRooms();
-        return NextResponse.json({
-          success: true,
-          data: fallback,
-        });
+        return NextResponse.json({ success: true, data: getFallbackRooms() });
       } catch (err) {
         console.error("getRooms failed, using fallback rooms:", err);
-        let fallback = getFallbackRooms();
-        if (fallback.length === 0) {
-          await refreshTabGids(getSheetId());
-          fallback = getFallbackRooms();
-        }
-        return NextResponse.json({
-          success: true,
-          data: fallback,
-        });
+        return NextResponse.json({ success: true, data: getFallbackRooms() });
       }
     }
 
-    // Handle getSettings: ensure prize_back3 is always included
+    // Handle getSettings: CSV-first (0 GAS lock wait) & ensure prize_back3 is included
     if (action === "getSettings") {
+      const raw = await fetchSettingsRaw(false);
+      if (raw) {
+        const data: Record<string, unknown> = { ...raw };
+        if (data.prize_back3 === undefined || data.prize_back3 === null || data.prize_back3 === "") {
+          data.prize_back3 = cachedBack3Prize;
+        } else {
+          cachedBack3Prize = Number(data.prize_back3) || DEFAULT_PRIZES.prize_back3;
+        }
+        if (!isAdmin) delete data.admin_password;
+        return NextResponse.json({ success: true, data });
+      }
       const gasRes = await callGas("getSettings", params);
       if (gasRes?.success && gasRes.data) {
         if (gasRes.data.prize_back3 === undefined || gasRes.data.prize_back3 === null) {
@@ -906,34 +1168,37 @@ export async function POST(req: NextRequest) {
       if (updates.prize_back3 !== undefined) {
         cachedBack3Prize = Number(updates.prize_back3) || DEFAULT_PRIZES.prize_back3;
       }
-      const gasRes = await callGas("updateSettings", params);
+      const gasRes = await callGas("updateSettings", params, 15_000);
       if (gasRes?.success !== false) {
+        settingsRawCache = null;
         systemSettingsCache = null;
+        secretCache = null;
       }
       return NextResponse.json(gasRes);
     }
 
-    // Handle getStudent: enrich with live real-time assignment columns from Google Sheet CSV
+    // Handle getStudent: CSV-first (0 GAS lock wait) with live assignments & GAS fallback
     if (action === "getStudent") {
-      const room = String(params.room || "");
+      const room = String(params.room || "").trim();
       const no = Number(params.no);
-      const [gasRes, liveSheet] = await Promise.all([
-        callGas("getStudent", params),
-        room ? fetchLiveRoomRows(room) : Promise.resolve(null),
-      ]);
-
-      if (gasRes?.success && gasRes.data && liveSheet) {
-        const noIdx = liveSheet.headers.findIndex((h) => h.toLowerCase().includes("no"));
-        const colNo = noIdx >= 0 ? noIdx : 1;
-        const matchedRow = liveSheet.rows.find((r) => parseInt(r[colNo], 10) === no);
-        if (matchedRow) {
-          gasRes.data = extractStudentAssignments(
-            liveSheet.headers,
-            matchedRow,
-            gasRes.data as Student
-          );
+      if (room && !Number.isNaN(no)) {
+        const liveSheet = await fetchLiveRoomRows(room, false);
+        if (liveSheet) {
+          const noIdx = liveSheet.headers.findIndex((h) => h.toLowerCase().includes("no"));
+          const colNo = noIdx >= 0 ? noIdx : 1;
+          const matchedRow = liveSheet.rows.find((r) => parseInt(r[colNo], 10) === no);
+          if (matchedRow) {
+            const st = buildStudentFromCsvRow(liveSheet.headers, matchedRow, true);
+            if (st) {
+              return NextResponse.json({ success: true, data: st });
+            }
+          } else {
+            return NextResponse.json({ success: true, data: null });
+          }
         }
       }
+
+      const gasRes = await callGas("getStudent", params);
       if (gasRes?.success && gasRes.data) gasRes.data = sanitizeStudent(gasRes.data);
       return NextResponse.json(gasRes);
     }
@@ -948,13 +1213,16 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const gasRes = await callGas("buyLotto", { ...params, ticketNumber });
+      const roomStr = String(params.room || "").trim();
+      const gasRes = await callGas("buyLotto", { ...params, ticketNumber }, 15_000);
       if (gasRes?.success && gasRes?.data?.success !== false) {
+        invalidateRoomCache(roomStr);
         lotteriesCsvCache = null;
+        transactionsCsvCache = null;
         const now = Date.now();
         recentBoughtTickets = recentBoughtTickets.filter((b) => now - b.ts < 15_000);
         recentBoughtTickets.push({
-          room: String(params.room || "").trim(),
+          room: roomStr,
           no: Number(params.no),
           name: "",
           ticketNumber,
@@ -1122,11 +1390,26 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Handle getMyTransactions: filter transfer_out/transfer_in to the student's actual side
+    // Handle getMyTransactions: CSV-first (0 GAS lock wait) & filter transfer_out/transfer_in to the student's actual side
     if (action === "getMyTransactions") {
+      const me = `${normalizeRoom(params.room)}#${Number(params.no)}`;
+      const allTxs = await fetchAllTransactions(false);
+      if (allTxs) {
+        const mine = allTxs
+          .filter((tx) => {
+            const fromKey = String(tx.fromRoomNo || "").trim();
+            const toKey = String(tx.toRoomNo || "").trim();
+            if (tx.type === "transfer_out") return fromKey === me;
+            if (tx.type === "transfer_in") return toKey === me;
+            return fromKey === me || toKey === me;
+          })
+          .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+          .slice(0, 50);
+        return NextResponse.json({ success: true, data: mine });
+      }
+
       const gasRes = await callGas("getMyTransactions", params);
       if (gasRes?.success && Array.isArray(gasRes.data)) {
-        const me = `${String(params.room || "").trim()}#${Number(params.no)}`;
         gasRes.data = gasRes.data.filter((tx: Transaction) => {
           if (tx.type === "transfer_out") return String(tx.fromRoomNo || "").trim() === me;
           if (tx.type === "transfer_in") return String(tx.toRoomNo || "").trim() === me;
@@ -1385,6 +1668,7 @@ export async function POST(req: NextRequest) {
       }
 
       lotteriesCsvCache = null;
+      settingsRawCache = null;
       recentBoughtTickets =
         targetRoom === "ALL"
           ? []
@@ -1438,6 +1722,10 @@ export async function POST(req: NextRequest) {
         },
         15_000
       );
+      if (gasRes?.success && gasRes?.data?.success !== false) {
+        invalidateRoomCache(room);
+        transactionsCsvCache = null;
+      }
       return NextResponse.json(gasRes);
     }
 

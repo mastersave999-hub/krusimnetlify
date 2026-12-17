@@ -12,6 +12,8 @@ export const DEFAULT_PRIZES = {
 
 export const GOOGLE_SHEET_ID = "1rhK2PpRLNiZfLOj9z0z6NouGiAa_mvHBWYAeil3jVMM";
 export const SYSTEM_LOTTERIES_GID = "1666638441";
+export const SYSTEM_TRANSACTIONS_GID = "1721327503";
+export const SYSTEM_SETTINGS_GID = "1200424189";
 
 export const DEFAULT_GAS_URL =
   "https://script.google.com/macros/s/AKfycbwCZoh85VgTt_U9NkjIUafJhda8_N2Y5GyNuC6Xlp_oL0ZaSutO7RRIrUt0-V6-feeVow/exec";
