@@ -79,40 +79,68 @@ export default function AdminDashboardPage() {
     signedAmount: number,
     note?: string,
     trackProgress = false
-  ): Promise<{ updated: number; processedNos: number[]; error?: string }> {
-    const BATCH_SIZE = 5;
+  ): Promise<{
+    updated: number;
+    processedNos: number[];
+    remainingNos: number[];
+    failedChunk: number[];
+    error?: string;
+  }> {
     const uniqueNos = Array.from(new Set(nos));
     let totalUpdated = 0;
     const processedNos: number[] = [];
+    // Start small (2 students/batch) so legacy un-upgraded GAS (4 RPCs/student) never times out;
+    // automatically speed up to 6/batch if GAS responds quickly (< 1.5s, e.g. upgraded v2.0).
+    let batchSize = 2;
+    let idx = 0;
 
     if (trackProgress) {
       setUpdateProgress({ done: 0, total: uniqueNos.length });
     }
 
     try {
-      for (let i = 0; i < uniqueNos.length; i += BATCH_SIZE) {
-        const chunk = uniqueNos.slice(i, i + BATCH_SIZE);
-        const res = await api.adminUpdateMoney(room, chunk, signedAmount, note);
+      while (idx < uniqueNos.length) {
+        const chunk = uniqueNos.slice(idx, idx + batchSize);
+        const startedAt = Date.now();
+        let res: { success: boolean; updated: number };
+        try {
+          res = await api.adminUpdateMoney(room, chunk, signedAmount, note);
+        } catch (err) {
+          return {
+            updated: totalUpdated,
+            processedNos,
+            remainingNos: uniqueNos.slice(idx),
+            failedChunk: chunk,
+            error: err instanceof Error ? err.message : "เกิดข้อผิดพลาด",
+          };
+        }
+
         if (!res?.success) {
           return {
             updated: totalUpdated,
             processedNos,
+            remainingNos: uniqueNos.slice(idx),
+            failedChunk: chunk,
             error: "อัปเดตยอดเงินไม่สำเร็จ",
           };
         }
+
+        const elapsed = Date.now() - startedAt;
         totalUpdated += Number(res.updated ?? chunk.length) || 0;
         processedNos.push(...chunk);
+        idx += chunk.length;
+
         if (trackProgress) {
           setUpdateProgress({ done: processedNos.length, total: uniqueNos.length });
         }
+
+        if (elapsed < 1500) {
+          batchSize = 6;
+        } else if (elapsed > 3500) {
+          batchSize = 2;
+        }
       }
-      return { updated: totalUpdated, processedNos };
-    } catch (err) {
-      return {
-        updated: totalUpdated,
-        processedNos,
-        error: err instanceof Error ? err.message : "เกิดข้อผิดพลาด",
-      };
+      return { updated: totalUpdated, processedNos, remainingNos: [], failedChunk: [] };
     } finally {
       if (trackProgress) {
         setUpdateProgress(null);
@@ -139,10 +167,10 @@ export default function AdminDashboardPage() {
         if (op.room === selectedRoom) await loadStudents(selectedRoom);
         setTimeout(() => setSuccessMsg(""), 4000);
       } else {
-        if (res.processedNos.length > 0 && op.room === selectedRoom) {
-          await loadStudents(selectedRoom);
-        }
         setErrorMsg(res.error || "ย้อนกลับไม่สำเร็จ (ยอดเงินอาจไม่พอให้หักคืน)");
+        if (res.processedNos.length > 0 && op.room === selectedRoom) {
+          await loadStudents(selectedRoom, { preserveError: true });
+        }
       }
     } finally {
       setUndoingId(null);
@@ -167,20 +195,35 @@ export default function AdminDashboardPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const loadStudents = useCallback(async (room: string) => {
-    if (!room) return;
-    setLoadingStudents(true);
-    setErrorMsg("");
-    try {
-      const list = await api.getStudents(room);
-      setStudents(list);
-      setSelectedNos([]);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "โหลดรายชื่อนักเรียนไม่สำเร็จ");
-    } finally {
-      setLoadingStudents(false);
-    }
-  }, []);
+  const loadStudents = useCallback(
+    async (
+      room: string,
+      options?: { preserveError?: boolean; keepSelectedNos?: number[] }
+    ) => {
+      if (!room) return;
+      setLoadingStudents(true);
+      if (!options?.preserveError) {
+        setErrorMsg("");
+      }
+      try {
+        const list = await api.getStudents(room);
+        setStudents(list);
+        if (options?.keepSelectedNos) {
+          const valid = new Set(list.map((s) => s.no));
+          setSelectedNos(options.keepSelectedNos.filter((n) => valid.has(n)));
+        } else {
+          setSelectedNos([]);
+        }
+      } catch (err) {
+        if (!options?.preserveError) {
+          setErrorMsg(err instanceof Error ? err.message : "โหลดรายชื่อนักเรียนไม่สำเร็จ");
+        }
+      } finally {
+        setLoadingStudents(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (selectedRoom) {
@@ -216,6 +259,7 @@ export default function AdminDashboardPage() {
     setSubmitting(true);
     setErrorMsg("");
     setSuccessMsg("");
+    const totalRequested = new Set(selectedNos).size;
     try {
       const signedAmount = isDeduct ? -amount : amount;
       const res = await runBatchedMoneyUpdate(
@@ -239,22 +283,27 @@ export default function AdminDashboardPage() {
           ...ops,
         ]);
         if (res.error) {
+          const failedList = res.failedChunk.join(", ");
           setErrorMsg(
-            `อัปเดตสำเร็จบางส่วน (${res.updated} คน) แต่เกิดข้อผิดพลาด: ${res.error}`
+            `อัปเดตสำเร็จแล้ว ${res.processedNos.length}/${totalRequested} คน แต่สะดุดที่เลขที่ ${failedList} (${res.error}) — ระบบเลือกเฉพาะคนที่เหลือไว้ให้แล้ว กรุณาเช็กยอดเงินเลขที่ ${failedList} ก่อนกดซ้ำ`
           );
+          await loadStudents(selectedRoom, {
+            preserveError: true,
+            keepSelectedNos: res.remainingNos,
+          });
         } else {
           setSuccessMsg(
             `${isDeduct ? "หักเงิน" : "เพิ่มเงิน"} ${formatMoney(amount)} บาท ให้ ${
               res.updated
-            } คน สำเร็จ!`
+            } คน สำเร็จครบทุกคน!`
           );
           setAmountInput("");
           setNoteInput("");
           setSelectedNos([]);
           setQuickNosInput("");
           setTimeout(() => setSuccessMsg(""), 4000);
+          await loadStudents(selectedRoom);
         }
-        await loadStudents(selectedRoom);
       } else {
         setErrorMsg(res.error || "อัปเดตยอดเงินไม่สำเร็จ");
       }
@@ -565,7 +614,7 @@ export default function AdminDashboardPage() {
                 {submitting ? (
                   <span className="flex items-center gap-2">
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    {updateProgress && updateProgress.total > 5 && (
+                    {updateProgress && updateProgress.total > 1 && (
                       <span>
                         กำลังอัปเดต {updateProgress.done}/{updateProgress.total} คน...
                       </span>

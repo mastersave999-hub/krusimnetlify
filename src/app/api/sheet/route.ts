@@ -31,6 +31,7 @@ import type {
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+export const maxDuration = 30;
 
 const GAS_TIMEOUT_MS = 8500;
 const SHEET_CSV_TIMEOUT_MS = 4500;
@@ -1427,12 +1428,16 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const gasRes = await callGas("adminUpdateMoney", {
-        ...params,
-        room,
-        studentNos,
-        amount,
-      });
+      const gasRes = await callGas(
+        "adminUpdateMoney",
+        {
+          ...params,
+          room,
+          studentNos,
+          amount,
+        },
+        15_000
+      );
       return NextResponse.json(gasRes);
     }
 
