@@ -175,14 +175,14 @@ export default function DashboardPage() {
   }
 
   const fetchAllData = useCallback(
-    async (silent = false) => {
+    async (silent = false, fresh = false) => {
       if (!session) return;
       if (!silent) setRefreshing(true);
       try {
         const [st, myLottos, rawTxs] = await Promise.all([
-          api.getStudent(session.room, session.no),
-          api.getMyLotteries(session.room, session.no),
-          api.getMyTransactions(session.room, session.no),
+          api.getStudent(session.room, session.no, fresh),
+          api.getMyLotteries(session.room, session.no, fresh),
+          api.getMyTransactions(session.room, session.no, fresh),
         ]);
         const myTxs = filterOwnTransactions(rawTxs, session.room, session.no);
         if (st) setStudent(st);
@@ -284,7 +284,7 @@ export default function DashboardPage() {
         setTransferAmount("");
         setToNo("");
         setRecipient(null);
-        await fetchAllData(true);
+        await fetchAllData(true, true);
         setTimeout(() => setSuccessMsg(""), 3000);
       } else {
         setErrorMsg(res.error || "การโอนเงินล้มเหลว");
@@ -310,7 +310,7 @@ export default function DashboardPage() {
       if (res.success) {
         setSuccessMsg(`แลก ${pts} คะแนน สำเร็จ!`);
         setConfirmPointsOpen(false);
-        await fetchAllData(true);
+        await fetchAllData(true, true);
         setTimeout(() => setSuccessMsg(""), 3000);
       } else {
         setErrorMsg(res.error || "การแลกคะแนนล้มเหลว");
@@ -356,9 +356,9 @@ export default function DashboardPage() {
 
         try {
           const [st, myLottos, rawTxs] = await Promise.all([
-            api.getStudent(session.room, session.no),
-            api.getMyLotteries(session.room, session.no),
-            api.getMyTransactions(session.room, session.no),
+            api.getStudent(session.room, session.no, true),
+            api.getMyLotteries(session.room, session.no, true),
+            api.getMyTransactions(session.room, session.no, true),
           ]);
           const myTxs = filterOwnTransactions(rawTxs, session.room, session.no);
           if (st) setStudent(st);
@@ -495,7 +495,7 @@ export default function DashboardPage() {
               type="button"
               onClick={() => {
                 setRev((v) => v + 1);
-                fetchAllData(false);
+                fetchAllData(false, true);
               }}
               disabled={refreshing}
               aria-label="รีเฟรชข้อมูลล่าสุด"
@@ -753,7 +753,7 @@ export default function DashboardPage() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => fetchAllData(false)}
+                        onClick={() => fetchAllData(false, true)}
                         disabled={refreshing}
                         className="min-h-[36px] px-3 rounded-xl bg-krusim-dark/70 border border-krusim-border/60 text-xs text-krusim-amber hover:text-krusim-amber-light hover:border-krusim-amber/40 flex items-center gap-1.5 transition-colors cursor-pointer"
                       >

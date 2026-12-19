@@ -14,7 +14,7 @@ export function LastDrawCard({ refreshKey, room }: { refreshKey?: number; room?:
   useEffect(() => {
     let alive = true;
     api
-      .getLastDraw(room)
+      .getLastDraw(room, Boolean(refreshKey))
       .then((d) => alive && setDraw(d))
       .catch(() => alive && setDraw(null));
     return () => {

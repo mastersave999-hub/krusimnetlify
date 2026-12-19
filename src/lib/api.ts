@@ -24,6 +24,7 @@ const RETRYABLE_READ_ACTIONS = new Set([
   "getSettings",
   "getAllPendingLotteries",
   "getLastDraw",
+  "getGasStatus",
 ]);
 
 const RETRYABLE_STATUSES = new Set([502, 503, 504]);
@@ -138,15 +139,21 @@ async function callApiFull<T>(
 
 export const api = {
   getRooms: () => callApi<string[]>("getRooms"),
-  getStudents: (room: string) => callApi<Student[]>("getStudents", { room }),
-  getStudent: (room: string, no: number) => callApi<Student | null>("getStudent", { room, no }),
+  getGasStatus: () => callApi<{ version: string; batchMode: boolean }>("getGasStatus"),
+  getStudents: (room: string, fresh = false) =>
+    callApi<Student[]>("getStudents", fresh ? { room, fresh: true } : { room }),
+  getStudent: (room: string, no: number, fresh = false) =>
+    callApi<Student | null>("getStudent", fresh ? { room, no, fresh: true } : { room, no }),
   setPin: (room: string, no: number, pin: string) =>
     callApiFull<boolean>("setPin", { room, no, pin }),
   verifyPin: (room: string, no: number, pin: string) =>
     callApiFull<boolean>("verifyPin", { room, no, pin }),
   adminLogin: (password: string) => callApiFull<boolean>("adminLogin", { password }),
-  getLastDraw: (room?: string) =>
-    callApi<LastDraw | null>("getLastDraw", room ? { room } : {}),
+  getLastDraw: (room?: string, fresh = false) =>
+    callApi<LastDraw | null>("getLastDraw", {
+      ...(room ? { room } : {}),
+      ...(fresh ? { fresh: true } : {}),
+    }),
   transfer: (
     fromRoom: string,
     fromNo: number,
@@ -169,10 +176,16 @@ export const api = {
       no,
       ticketNumber,
     }),
-  getMyLotteries: (room: string, no: number) =>
-    callApi<LotteryTicket[]>("getMyLotteries", { room, no }),
-  getMyTransactions: (room: string, no: number) =>
-    callApi<Transaction[]>("getMyTransactions", { room, no }),
+  getMyLotteries: (room: string, no: number, fresh = false) =>
+    callApi<LotteryTicket[]>(
+      "getMyLotteries",
+      fresh ? { room, no, fresh: true } : { room, no }
+    ),
+  getMyTransactions: (room: string, no: number, fresh = false) =>
+    callApi<Transaction[]>(
+      "getMyTransactions",
+      fresh ? { room, no, fresh: true } : { room, no }
+    ),
   getSettings: () => callApi<Settings>("getSettings"),
   updateSettings: (updates: Partial<Settings>) =>
     callApi<boolean>("updateSettings", { updates }),

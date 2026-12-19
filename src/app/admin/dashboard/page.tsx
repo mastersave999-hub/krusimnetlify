@@ -54,6 +54,7 @@ export default function AdminDashboardPage() {
   const [ops, setOps] = useState<AdminOp[]>([]);
   const [undoingId, setUndoingId] = useState<string | null>(null);
   const [opsOpen, setOpsOpen] = useState(false);
+  const [gasBatchMode, setGasBatchMode] = useState(false);
 
   useEffect(() => {
     try {
@@ -89,9 +90,9 @@ export default function AdminDashboardPage() {
     const uniqueNos = Array.from(new Set(nos));
     let totalUpdated = 0;
     const processedNos: number[] = [];
-    // Start small (2 students/batch) so legacy un-upgraded GAS (4 RPCs/student) never times out;
-    // automatically speed up to 6/batch if GAS responds quickly (< 1.5s, e.g. upgraded v2.0).
-    let batchSize = 2;
+    // GAS v2.0 writes the whole room in 1 batch RPC -> 40 students/request (~1-2s total).
+    // Legacy GAS writes 4 RPCs per student -> keep strictly 2-3 students/request to guarantee zero timeouts.
+    let batchSize = gasBatchMode ? 40 : 2;
     let idx = 0;
 
     if (trackProgress) {
@@ -134,10 +135,12 @@ export default function AdminDashboardPage() {
           setUpdateProgress({ done: processedNos.length, total: uniqueNos.length });
         }
 
-        if (elapsed < 1500) {
-          batchSize = 6;
-        } else if (elapsed > 3500) {
-          batchSize = 2;
+        if (!gasBatchMode) {
+          if (elapsed < 1800) {
+            batchSize = 3;
+          } else if (elapsed > 3500) {
+            batchSize = 2;
+          }
         }
       }
       return { updated: totalUpdated, processedNos, remainingNos: [], failedChunk: [] };
@@ -164,12 +167,12 @@ export default function AdminDashboardPage() {
       if (!res.error && res.updated > 0) {
         persistOps(ops.map((o) => (o.id === op.id ? { ...o, undone: true } : o)));
         setSuccessMsg(`ย้อนกลับรายการแล้ว (${label})`);
-        if (op.room === selectedRoom) await loadStudents(selectedRoom);
+        if (op.room === selectedRoom) await loadStudents(selectedRoom, { fresh: true });
         setTimeout(() => setSuccessMsg(""), 4000);
       } else {
         setErrorMsg(res.error || "ย้อนกลับไม่สำเร็จ (ยอดเงินอาจไม่พอให้หักคืน)");
         if (res.processedNos.length > 0 && op.room === selectedRoom) {
-          await loadStudents(selectedRoom, { preserveError: true });
+          await loadStudents(selectedRoom, { preserveError: true, fresh: true });
         }
       }
     } finally {
@@ -183,11 +186,14 @@ export default function AdminDashboardPage() {
       return;
     }
 
-    api
-      .getRooms()
-      .then((list) => {
+    Promise.all([
+      api.getRooms(),
+      api.getGasStatus().catch(() => ({ version: "1.0", batchMode: false })),
+    ])
+      .then(([list, gasStatus]) => {
         setRooms(list);
         if (list.length > 0) setSelectedRoom(list[0]);
+        setGasBatchMode(Boolean(gasStatus?.batchMode));
       })
       .catch((err) => {
         setErrorMsg(err instanceof Error ? err.message : "โหลดห้องเรียนไม่สำเร็จ");
@@ -198,7 +204,7 @@ export default function AdminDashboardPage() {
   const loadStudents = useCallback(
     async (
       room: string,
-      options?: { preserveError?: boolean; keepSelectedNos?: number[] }
+      options?: { preserveError?: boolean; keepSelectedNos?: number[]; fresh?: boolean }
     ) => {
       if (!room) return;
       setLoadingStudents(true);
@@ -206,7 +212,7 @@ export default function AdminDashboardPage() {
         setErrorMsg("");
       }
       try {
-        const list = await api.getStudents(room);
+        const list = await api.getStudents(room, Boolean(options?.fresh));
         setStudents(list);
         if (options?.keepSelectedNos) {
           const valid = new Set(list.map((s) => s.no));
@@ -290,6 +296,7 @@ export default function AdminDashboardPage() {
           await loadStudents(selectedRoom, {
             preserveError: true,
             keepSelectedNos: res.remainingNos,
+            fresh: true,
           });
         } else {
           setSuccessMsg(
@@ -302,7 +309,7 @@ export default function AdminDashboardPage() {
           setSelectedNos([]);
           setQuickNosInput("");
           setTimeout(() => setSuccessMsg(""), 4000);
-          await loadStudents(selectedRoom);
+          await loadStudents(selectedRoom, { fresh: true });
         }
       } else {
         setErrorMsg(res.error || "อัปเดตยอดเงินไม่สำเร็จ");
@@ -385,7 +392,7 @@ export default function AdminDashboardPage() {
           </div>
           <button
             type="button"
-            onClick={() => loadStudents(selectedRoom)}
+            onClick={() => loadStudents(selectedRoom, { fresh: true })}
             disabled={loadingStudents}
             aria-label="รีเฟรชข้อมูล"
             title="รีเฟรชข้อมูล"

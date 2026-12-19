@@ -204,6 +204,15 @@ function normalizeTimestampValue(val) {
   return String(val === null || val === undefined ? '' : val);
 }
 
+function toSafeNumber(val) {
+  if (val === '' || val === null || val === undefined) return 0;
+  if (typeof val === 'number') return isFinite(val) ? val : 0;
+  var cleaned = String(val).replace(/,/g, '').trim();
+  if (!cleaned) return 0;
+  var n = Number(cleaned);
+  return isFinite(n) ? n : 0;
+}
+
 function getClassroomSheet(room) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var roomStr = normalizeRoomValue(room);
@@ -295,7 +304,7 @@ function parseStudentFromRow(rowData, headerIndices) {
   var rawTotal = rowData[tIdx];
   var rawGrade = rowData[gIdx];
   return {
-    money: rowData[0] === '' || rowData[0] === null || rowData[0] === undefined ? 0 : Number(rowData[0]) || 0,
+    money: toSafeNumber(rowData[0]),
     no: Number(rowData[1]),
     name: String(rowData[2] === null || rowData[2] === undefined ? '' : rowData[2]),
     scores: {
@@ -309,10 +318,7 @@ function parseStudentFromRow(rowData, headerIndices) {
       grade: rawGrade === '' || rawGrade === null || rawGrade === undefined ? '' : String(rawGrade),
     },
     pin: isPinEmpty(rowData[11]) ? '' : String(rowData[11]).trim(),
-    redeemedPoints:
-      rowData[12] === '' || rowData[12] === null || rowData[12] === undefined
-        ? 0
-        : Number(rowData[12]) || 0,
+    redeemedPoints: toSafeNumber(rowData[12]),
   };
 }
 
@@ -437,12 +443,12 @@ function handleTransfer(fromRoom, fromNo, toRoom, toNo, amount) {
   if (toRow === -1) return { success: false, error: 'ไม่พบผู้รับ' };
 
   var fromVals = fromSheet.getRange(fromRow, 1, 1, 3).getValues()[0];
-  var senderMoney = Number(fromVals[0]) || 0;
+  var senderMoney = toSafeNumber(fromVals[0]);
   var senderName = String(fromVals[2] || '');
   if (senderMoney < amount) return { success: false, error: 'ยอดเงินไม่เพียงพอ' };
 
   var toVals = toSheet.getRange(toRow, 1, 1, 3).getValues()[0];
-  var receiverMoney = Number(toVals[0]) || 0;
+  var receiverMoney = toSafeNumber(toVals[0]);
   var receiverName = String(toVals[2] || '');
 
   // Calculate tax: 50% goes to KruSim treasury
@@ -475,10 +481,10 @@ function handleRedeemPoints(room, no, points) {
   var rowNum = findStudentRow(sheet, noNum);
   if (rowNum === -1) return { success: false, error: 'ไม่พบนักเรียน' };
 
-  var money = Number(sheet.getRange(rowNum, 1).getValue()) || 0;
+  var money = toSafeNumber(sheet.getRange(rowNum, 1).getValue());
   if (money < cost) return { success: false, error: 'ยอดเงินไม่เพียงพอ' };
 
-  var currentRedeemed = Number(sheet.getRange(rowNum, 13).getValue()) || 0; // Col M
+  var currentRedeemed = toSafeNumber(sheet.getRange(rowNum, 13).getValue()); // Col M
 
   sheet.getRange(rowNum, 1).setValue(money - cost); // Col A
   sheet.getRange(rowNum, 13).setValue(currentRedeemed + points); // Col M
@@ -501,7 +507,7 @@ function handleBuyLotto(room, no, ticketNumber) {
   if (rowNum === -1) return { success: false, error: 'ไม่พบนักเรียน' };
 
   var rowVals = sheet.getRange(rowNum, 1, 1, 3).getValues()[0];
-  var money = Number(rowVals[0]) || 0;
+  var money = toSafeNumber(rowVals[0]);
   var name = String(rowVals[2] || '');
   if (money < 5000) return { success: false, error: 'ยอดเงินไม่เพียงพอ (ใบละ 5,000 บาท)' };
 
@@ -670,7 +676,7 @@ function handleAdminUpdateMoney(room, studentNos, amount, note) {
   var noToIdx = {};
   var moneyCol = [];
   for (var r = 0; r < data.length; r++) {
-    var currentMoney = data[r][0] === '' || data[r][0] === null ? 0 : Number(data[r][0]) || 0;
+    var currentMoney = toSafeNumber(data[r][0]);
     moneyCol.push([currentMoney]);
     if (data[r][1] !== '' && data[r][1] !== null) {
       noToIdx[Number(data[r][1])] = r;
@@ -830,7 +836,7 @@ function handleDrawLotto(drawResult, targetRoom) {
       var studentSheet = getClassroomSheet(rowRoom);
       var studentRow = findStudentRow(studentSheet, no);
       if (studentRow !== -1) {
-        var currentMoney = Number(studentSheet.getRange(studentRow, 1).getValue()) || 0;
+        var currentMoney = toSafeNumber(studentSheet.getRange(studentRow, 1).getValue());
         studentSheet.getRange(studentRow, 1).setValue(currentMoney + prizeTotal);
       }
 
